@@ -18,6 +18,12 @@ Thumbs.db
 # Logs
 *.log
 
+# Secrets / local env (pentest-readiness NW-10: defence-in-depth — operators
+# should not commit `.env`, but excluding here stops a stray local one from
+# being copied into the image if someone bypasses `.gitignore`).
+.env
+.env.*
+
 # Documentation (not needed in image)
 docs/
 README.md
