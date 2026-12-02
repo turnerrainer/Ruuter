@@ -21,17 +21,11 @@ use futures::future::BoxFuture;
 use opentelemetry::trace::{SpanKind, Status, TracerProvider as _};
 use opentelemetry_sdk::export::trace::{ExportResult, SpanData, SpanExporter};
 use opentelemetry_sdk::trace::TracerProvider;
-use ruuter_on_rust::config::AppConfig;
-use ruuter_on_rust::dsl::loader::DslLoader;
-use ruuter_on_rust::http_client::HttpClient;
 use ruuter_on_rust::observability;
-use ruuter_on_rust::router::DslRouter;
-use ruuter_on_rust::state::StateStore;
-use ruuter_on_rust::steps::engine::StepEngine;
-use ruuter_on_rust::ws::WsRegistry;
+use ruuter_on_rust::testkit::harness::Harness;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use tempfile::TempDir;
 use tower::ServiceExt;
 use tracing_subscriber::layer::SubscriberExt;
 
@@ -64,35 +58,18 @@ fn attr(span: &SpanData, key: &str) -> Option<String> {
         .map(|kv| kv.value.to_string())
 }
 
-fn uuid() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    format!("{}", nanos)
-}
-
-fn build_router(files: &[(&str, &str)]) -> DslRouter {
-    let mut cfg = AppConfig::default();
-    let tmp = std::env::temp_dir().join(format!("ruuter-otel-{}", uuid()));
+/// Build a `Harness` from an in-memory DSL file map. The returned
+/// `TempDir` must outlive the harness (Harness holds a path into it);
+/// the caller keeps it alive by binding it in the test body.
+fn build_harness(files: &[(&str, &str)]) -> (Harness, TempDir) {
+    let tmp = tempfile::tempdir().expect("tempdir");
     for (rel, body) in files {
-        let p = tmp.join(rel);
+        let p = tmp.path().join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, *body).unwrap();
     }
-    cfg.config_path = tmp;
-    let loader = DslLoader::new(cfg.clone(), HashMap::new());
-    let loaded = loader.load_everything().unwrap();
-    let ws = WsRegistry::new();
-    let shared = Arc::new(loaded.http);
-    let engine = StepEngine::new(
-        HttpClient::new(&cfg),
-        ruuter_on_rust::steps::engine::empty_shared_guards(),
-        cfg.guards.mode,
-    )
-    .with_ws_registry(ws.clone())
-    .with_dsls(shared.clone());
-    DslRouter::from_arc(shared, loaded.guards, cfg, StateStore::new(), ws, engine)
+    let harness = Harness::build(tmp.path(), HashMap::new()).expect("harness");
+    (harness, tmp)
 }
 
 /// Thread-local subscriber with an OTel layer exporting into `Captured`.
@@ -113,13 +90,14 @@ fn otel_capture() -> (Captured, TracerProvider, tracing::subscriber::DefaultGuar
 const OK: &str = "respond:\n  return:\n    ok: true\n  status: 200\n  next: end\n";
 const FAIL: &str = "respond:\n  return:\n    ok: false\n  status: 503\n  next: end\n";
 
-async fn send(router: DslRouter, uri: &str, traceparent: Option<&str>) -> (u16, String, String) {
+async fn send(harness: &Harness, uri: &str, traceparent: Option<&str>) -> (u16, String, String) {
     let mut req = Request::builder().method("GET").uri(uri);
     if let Some(tp) = traceparent {
         req = req.header("traceparent", tp);
     }
-    let resp = router
-        .build_axum_router()
+    let resp = harness
+        .app
+        .clone()
         .oneshot(req.body(Body::empty()).unwrap())
         .await
         .expect("send");
@@ -141,12 +119,8 @@ const INBOUND: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 #[tokio::test]
 async fn request_span_continues_inbound_trace() {
     let (captured, provider, guard) = otel_capture();
-    let (status, tp, xtid) = send(
-        build_router(&[("svc/GET/ping.yml", OK)]),
-        "/svc/ping",
-        Some(INBOUND),
-    )
-    .await;
+    let (harness, _tmp) = build_harness(&[("svc/GET/ping.yml", OK)]);
+    let (status, tp, xtid) = send(&harness, "/svc/ping", Some(INBOUND)).await;
     drop(guard);
     provider.force_flush();
     assert_eq!(status, 200);
@@ -180,7 +154,8 @@ async fn request_span_continues_inbound_trace() {
 #[tokio::test]
 async fn request_span_without_inbound_traceparent_matches_x_trace_id() {
     let (captured, provider, guard) = otel_capture();
-    let (_, tp, xtid) = send(build_router(&[("svc/GET/ping.yml", OK)]), "/svc/ping", None).await;
+    let (harness, _tmp) = build_harness(&[("svc/GET/ping.yml", OK)]);
+    let (_, tp, xtid) = send(&harness, "/svc/ping", None).await;
     drop(guard);
     provider.force_flush();
 
@@ -199,12 +174,8 @@ async fn request_span_without_inbound_traceparent_matches_x_trace_id() {
 #[tokio::test]
 async fn invalid_inbound_traceparent_starts_a_valid_root() {
     let (captured, provider, guard) = otel_capture();
-    let (_, tp, xtid) = send(
-        build_router(&[("svc/GET/ping.yml", OK)]),
-        "/svc/ping",
-        Some("garbage"),
-    )
-    .await;
+    let (harness, _tmp) = build_harness(&[("svc/GET/ping.yml", OK)]);
+    let (_, tp, xtid) = send(&harness, "/svc/ping", Some("garbage")).await;
     drop(guard);
     provider.force_flush();
     let spans = captured.request_spans();
@@ -221,14 +192,10 @@ async fn invalid_inbound_traceparent_starts_a_valid_root() {
 #[tokio::test]
 async fn server_error_sets_error_status_but_client_error_does_not() {
     let (captured, provider, guard) = otel_capture();
-    let router = build_router(&[("svc/GET/fail.yml", FAIL)]);
-    let (status, _, _) = send(router, "/svc/fail", Some(INBOUND)).await;
-    let (missing, _, _) = send(
-        build_router(&[("svc/GET/fail.yml", FAIL)]),
-        "/svc/nope",
-        None,
-    )
-    .await;
+    let (h1, _t1) = build_harness(&[("svc/GET/fail.yml", FAIL)]);
+    let (status, _, _) = send(&h1, "/svc/fail", Some(INBOUND)).await;
+    let (h2, _t2) = build_harness(&[("svc/GET/fail.yml", FAIL)]);
+    let (missing, _, _) = send(&h2, "/svc/nope", None).await;
     drop(guard);
     provider.force_flush();
     assert_eq!(status, 503);
