@@ -35,14 +35,14 @@ cargo audit --deny warnings
 ( cd book && mdbook build )
 ```
 
-Expected on a clean `dev` (verified 2026-10-07 on `58ee030`):
+Expected on a clean `dev` (verified 2026-12-03 on `3706e3a`):
 
 | Check | Baseline |
 |---|---|
 | `cargo fmt --check` | clean |
 | clippy (default features) | clean under `-D warnings` |
 | clippy (`--features scripting-quickjs` only) | clean under `-D warnings` |
-| `cargo test --no-fail-fast` | 877 passed / 0 failed / 4 ignored across 102 test binaries |
+| `cargo test --no-fail-fast` | 893 passed / 0 failed / 1 ignored across 103 test binaries |
 | `cargo audit --deny warnings` | 0 vulnerabilities, 0 warnings (advisory DB from RustSec) |
 | `dsl-lint DSL/samples` | 67 files, 0 errors, 3 warnings (unresolved `[#…]` for webhook keys intentionally omitted from `constants.ini`) |
 | `dsl-test DSL/DSL-tests` | 107 scenarios, 107 passed |
@@ -241,6 +241,80 @@ the recovery shape if it slips.
 For a new breaking change, copy the shape of the closest analog
 above — same CHANGELOG structure, same test-file naming, same
 PR-body template.
+
+## Behaviour-change surface as of v0.13.0-rc (OTLP continuity: #155 supersedes #151)
+
+W3C trace-context continuity + SERVER span fields + OTLP transport
+choice + resource-env + headers for the OTel export path. Shipped
+as PR #155, superseding external contributor PR #151. Opt-in via
+the standard OpenTelemetry env vars; with `OTEL_EXPORTER_OTLP_ENDPOINT`
+unset nothing changes. No Rust public-API breaks, no DSL semantic
+change, no HTTP wire change on the export-off path. Full detail in
+[CHANGELOG.md § 0.13.0-rc](CHANGELOG.md#0130-rc---2026-12-03).
+
+### 1. Exported `http_request` span is a SERVER child of the inbound `traceparent` (#155)
+
+**Behaviour change on the export-on path only.** Pre-fix the
+exported span always started a NEW trace: `handle_request` adopted
+the inbound `traceparent` into the DSL context but never set it as
+the OTel parent, so exported trace ids matched neither `X-Trace-Id`,
+the log `trace_id` nor the services Ruuter called. Post-fix:
+
+- Span is kind SERVER, child of the inbound `traceparent`;
+  absent / invalid → new root.
+- The propagated/echoed `traceparent` (DSL context, `http.*` steps,
+  response header) is the request span's own context: same trace
+  id as inbound, Ruuter's span id. `X-Trace-Id` = log `trace_id` =
+  exported trace id. Downstream services nest under Ruuter's span.
+- `http.response.status_code` recorded on the span; `otel.status_code`
+  = `ERROR` for 5xx, unset for 4xx (per OTel HTTP semantic conventions).
+- OTel-only fields (`otel.kind`, `otel.status_code`,
+  `http.response.status_code`) are created `Empty` on the span and
+  recorded only when export is active, so log output on the export-off
+  path is byte-identical to pre-fix.
+
+### 2. Resource + transport + headers follow the standard env vars (#155)
+
+**Additive env-var surface.** All opt-in; read only when
+`OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+
+- `OTEL_RESOURCE_ATTRIBUTES` is now honoured and merged with
+  Ruuter's `service.name` (`OTEL_SERVICE_NAME`, default
+  `ruuter-on-rust`) and `service.version` (from `CARGO_PKG_VERSION`),
+  which take precedence. Pre-fix the resource carried `service.name`
+  only.
+- `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`
+  = `grpc` (default, 4317) | `http/protobuf` (POST
+  `<endpoint>/v1/traces`, 4318). Unknown values warn on stderr and
+  fall back to gRPC. Pre-fix the exporter spoke plaintext gRPC only.
+- TLS (`https://`) is supported over OTLP/HTTP via the existing
+  `reqwest` client (system roots via reqwest's default native-tls).
+  gRPC stays plaintext (tonic is built without TLS); an `https://`
+  endpoint with gRPC logs a startup warning on stderr.
+- `OTEL_EXPORTER_OTLP_HEADERS=k=v,k2=v2` (values URL-encoded) is sent
+  on every export, e.g. `authorization=Bearer%20<token>`. Parsed by
+  opentelemetry-otlp; values are never logged by Ruuter.
+
+### 3. New Rust public API (#155)
+
+Additive only — nothing in `observability` changed signature.
+
+- `observability::otel_active() -> bool`
+- `observability::otlp_transport_from_env() -> OtlpTransport`
+- `pub enum OtlpTransport { Grpc, HttpProtobuf }`
+- `observability::otel_resource(service_name: &str) -> Resource`
+- `observability::build_span_exporter(endpoint: &str) -> Result<SpanExporter, String>`
+- `observability::set_parent_from_traceparent(&tracing::Span, &str)`
+- `observability::traceparent_of(&tracing::Span) -> Option<String>`
+- `#[doc(hidden)] observability::set_otel_active_for_tests(bool)`
+
+### 4. Dependencies
+
+`opentelemetry-otlp` gains `http-proto` + `reqwest-client` features;
+lockfile adds `opentelemetry-http 0.27`. No new direct dependencies.
+Also lockfile-bumps `pin-project-lite` to `0.2.19` (the `0.2.17`
+yank started failing audit/deny on every branch — see
+[CHANGELOG § 0.13.0-rc Fixed](CHANGELOG.md#0130-rc---2026-12-03)).
 
 ## Behaviour-change surface as of v0.12.1-rc (self-audit: #146)
 
