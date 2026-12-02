@@ -38,17 +38,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     take precedence.
   - `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`
     = `grpc` (default) | `http/protobuf` (POST `<endpoint>/v1/traces`);
-    other values warn and fall back to gRPC. `https://` gRPC endpoints
-    use TLS with bundled webpki roots. `OTEL_EXPORTER_OTLP_HEADERS` is
-    sent on every export (parsed by opentelemetry-otlp; never logged).
+    other values warn and fall back to gRPC. TLS (`https://`) is
+    supported over OTLP/HTTP via the existing `reqwest` client (system
+    roots via native-tls, reqwest's default); the gRPC exporter is
+    plaintext only (tonic is built without TLS), and an `https://`
+    endpoint with gRPC logs a startup warning on stderr.
+    `OTEL_EXPORTER_OTLP_HEADERS` is sent on every export (parsed by
+    opentelemetry-otlp; never logged).
   New Rust API (additive): `observability::{otel_active,
   otlp_transport_from_env, OtlpTransport, otel_resource,
   build_span_exporter, set_parent_from_traceparent, traceparent_of}`
   and the `#[doc(hidden)]` test hook `set_otel_active_for_tests`.
-  Dependencies: `tonic` 0.12 added as a direct dependency
-  (`tls-webpki-roots`; already in the tree via opentelemetry-otlp);
-  `opentelemetry-otlp` gains the `tls-webpki-roots`, `http-proto` and
-  `reqwest-client` features.
+  Dependencies: `opentelemetry-otlp` gains the `http-proto` and
+  `reqwest-client` features; no new direct dependencies.
   Semver: minor RC (new env-var behaviour; no existing signature
   changed). Migration: none required; new variables are optional.
   ```diff

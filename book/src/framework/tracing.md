@@ -49,7 +49,7 @@ Every variable below is optional and only read when `OTEL_EXPORTER_OTLP_ENDPOINT
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | Export timeout in seconds |
 | `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | Standard sampler selection (default `parentbased_always_on`) |
 
-An `https://` endpoint uses TLS with the bundled webpki root certificates.
+TLS (`https://`) is supported when the OTLP/HTTP transport is selected (`OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`); it reuses the existing `reqwest` client with its default native-TLS stack and system root certificates. The gRPC transport is plaintext only (tonic is built without TLS); an `https://` endpoint with gRPC logs a startup warning on stderr and will fail to export.
 
 ### What gets exported
 
