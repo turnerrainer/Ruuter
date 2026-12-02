@@ -67,6 +67,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/security.rs::traceparent_adopted_from_request_and_echoed`.
 ### Fixed
 
+- **CI — `audit` + `deny` jobs restored to green after `pin-project-lite
+  0.2.17` was yanked.** `cargo audit --deny warnings` and
+  `cargo-deny-action` started failing on every branch once the yank
+  propagated through the advisory DB. Lockfile-only change; `cargo
+  update -p pin-project-lite` → `0.2.19`. The crate is transitive only
+  (via `axum`, `tonic`, `reqwest`, `tracing`, etc.); no source touch.
+  Regression pin: the `security` workflow itself. Patch-RC classification.
+
 - **CI — `security` workflow (audit + deny) restored to green after
   two new RustSec "unsound" advisories.** Red on every scheduled run
   since 2026-11-01 (tokio) / 2026-11-11 (rustix). No wire-level or
