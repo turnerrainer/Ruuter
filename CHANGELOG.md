@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **CI — `audit` + `deny` jobs restored to green after two new
+  `serde_json` RUSTSEC advisories.** Red on the 2026-12-07 scheduled
+  `security` run. No wire-level or runtime behaviour change;
+  patch-RC classification (lockfile only).
+
+  Pre-fix: `cargo audit --deny warnings` and `cargo deny check all`
+  failed on RUSTSEC-2026-0649 (serde_json 1.0.150, deserialising
+  `RawValue` from `Map<String, Value>` skips JSON validation on
+  untrusted input; fixed in >=1.0.157) and RUSTSEC-2026-0650
+  (serde_json 1.0.150, parsing `Value` from untrusted input
+  involving the private `RawValue` tag can overflow the stack;
+  fixed in >=1.0.157).
+
+  Post-fix: `cargo update -p serde_json --precise 1.0.157`. No
+  `Cargo.toml` change. Ruuter's own code only parses `Value` /
+  concrete typed structs at the wire (no `RawValue`-in-`Map`
+  pattern anywhere in `src/`), so the practical exposure was via
+  transitive deps rather than a direct bug; the lockfile pin
+  closes both channels.
+
+  Migration: none for consumers of the binary. Library consumers
+  pinning their own `Cargo.lock` should run
+  `cargo update -p serde_json`.
+
+  ```diff
+  -name = "serde_json"   version = "1.0.150"
+  +name = "serde_json"   version = "1.0.157"
+  ```
+
+  Regression pin: the `security` workflow itself (`cargo audit
+  --deny warnings` + `cargo deny check`); no Rust test applies to
+  a lockfile-only bump.
+
 ## [0.13.0-rc] - 2026-12-03
 ### Added
 - **OTLP trace export: W3C trace continuity, SERVER span fields,
