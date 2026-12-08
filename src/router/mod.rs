@@ -1435,14 +1435,41 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
         }
     };
 
-    let mut response = match (&dsl_outcome, raw_body) {
+    // RFC 7230 §3.3.2: a 1xx / 204 / 304 response MUST NOT carry a
+    // message body and MUST NOT send Content-Length. DSL authors write
+    // `return: ""` (which the Json layer would serialise to `""` → 2
+    // bytes with `content-length: 2`) and clients that respect the
+    // header (Postman / Newman) stall waiting for the 2 bytes.
+    // Strip the body and Content-Length for all three branches when the
+    // status forbids a body, regardless of what the DSL emitted.
+    let is_bodyless = status_code == StatusCode::NO_CONTENT
+        || status_code == StatusCode::NOT_MODIFIED
+        || status_code.is_informational();
+    let mut response = match (&dsl_outcome, raw_body, is_bodyless) {
+        (_, _, true) => {
+            let mut resp = status_code.into_response();
+            *resp.body_mut() = axum::body::Body::empty();
+            resp.headers_mut()
+                .remove(axum::http::header::CONTENT_LENGTH);
+            resp.headers_mut()
+                .remove(axum::http::header::CONTENT_TYPE);
+            for (k, v) in extra_headers {
+                if let (Ok(name), Ok(value)) = (
+                    HeaderName::try_from(k.as_str()),
+                    HeaderValue::try_from(v.as_str()),
+                ) {
+                    resp.headers_mut().insert(name, value);
+                }
+            }
+            resp
+        }
         // Issue #24 — raw-string emission path. axum::Json is
         // bypassed. The DSL declared its Content-Type (that's what
         // opted them into this branch — see the gate above); we
         // seed a text/plain default first and let the DSL header
         // in `extra_headers` override so the merge order stays
         // uniform with the JSON path.
-        (Ok(_), Some(s)) => {
+        (Ok(_), Some(s), false) => {
             let mut resp = (status_code, s).into_response();
             resp.headers_mut().insert(
                 axum::http::header::CONTENT_TYPE,
@@ -1458,7 +1485,7 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
             }
             resp
         }
-        (Ok(_), None) => {
+        (Ok(_), None, false) => {
             let mut resp = (status_code, Json(body_value)).into_response();
             for (k, v) in extra_headers {
                 if let (Ok(name), Ok(value)) = (
@@ -1470,7 +1497,7 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
             }
             resp
         }
-        (Err(_), _) => {
+        (Err(_), _, false) => {
             // h2ck.me v1 T-15 — error branches produce `extra_headers`
             // too (405 carries `Allow: <methods>`). Apply them here
             // so the response goes out with the same header shape
