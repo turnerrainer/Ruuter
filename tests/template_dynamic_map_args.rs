@@ -16,14 +16,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 fn uuid() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
-    format!(
-        "{}",
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    )
+    // Two concurrent `#[tokio::test]`s can observe the same nanosecond
+    // on a fast runner and collide on the tmp path. Pair with a
+    // process-local atomic so every call is unique.
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos}-{seq}")
 }
 
 fn build(files: &[(&str, &str)]) -> DslRouter {
