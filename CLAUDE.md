@@ -35,14 +35,14 @@ cargo audit --deny warnings
 ( cd book && mdbook build )
 ```
 
-Expected on a clean `dev` (verified 2026-12-03 on `3706e3a`):
+Expected on a clean `dev` (verified 2026-12-09 on `4fe30a0`):
 
 | Check | Baseline |
 |---|---|
 | `cargo fmt --check` | clean |
 | clippy (default features) | clean under `-D warnings` |
 | clippy (`--features scripting-quickjs` only) | clean under `-D warnings` |
-| `cargo test --no-fail-fast` | 893 passed / 0 failed / 1 ignored across 103 test binaries |
+| `cargo test --no-fail-fast` | 922 passed / 0 failed / 4 ignored across 103 test binaries |
 | `cargo audit --deny warnings` | 0 vulnerabilities, 0 warnings (advisory DB from RustSec) |
 | `dsl-lint DSL/samples` | 67 files, 0 errors, 3 warnings (unresolved `[#…]` for webhook keys intentionally omitted from `constants.ini`) |
 | `dsl-test DSL/DSL-tests` | 107 scenarios, 107 passed |
@@ -241,6 +241,95 @@ the recovery shape if it slips.
 For a new breaking change, copy the shape of the closest analog
 above — same CHANGELOG structure, same test-file naming, same
 PR-body template.
+
+## Behaviour-change surface as of v0.14.0-rc (symbolic logging of DSL constants: #160)
+
+DSL constants (`[#NAME]` / `#{NAME}`) stay symbolic in step logs
+instead of being substituted-and-leaked. Shipped as PR #161, closes
+issue #160. **Zero DSL migration** — existing YAML files run
+identically; `constants.ini` files round-trip unchanged. Full detail
+in [CHANGELOG.md § 0.14.0-rc](CHANGELOG.md#0140-rc---2026-12-09).
+
+### 1. Symbolic logging of constants (issue #160, PR #161)
+
+**Behaviour-change on the per-step INFO log line and HTTP transport
+WARN.** Pre-fix: the parser substituted `[#NAME]` / `#{NAME}` into
+the raw YAML blob before parsing, so by the time an executor
+emitted its step log line the resolved value was already baked in.
+Any constant whose value was a bearer / API-key / signed-callback
+token leaked into log aggregation, SIEM ingests, and backup storage.
+Post-fix: the parser runs a second unsubstituted parse and overlays
+the raw forms onto each leak-sensitive field; executors emit the
+raw symbolic form in step-log attributes. DSL semantics are
+unchanged — the engine still evaluates the resolved form for
+anything that leaves the engine.
+
+Covered surfaces:
+- `switch` condition expressions (`expr=`).
+- `log:` step payloads — scalar / mixed `${runtime}` + `[#CONST]`
+  / mapping / array shapes (`msg=`).
+- `return:` body previews (`return.body=`). Wire response body
+  still carries the resolved value — DSL author chose to return
+  it, so it goes out — the log just doesn't repeat it.
+- Switch JS parse / eval error path — `RuuterError::ScriptEvaluation`
+  messages are sanitised before reaching the 500-response path.
+- `call: http.*` URLs (`url=`), including the HTTP transport-failure
+  WARN which strips the full URL from the reqwest error chain via
+  `Error::without_url()`.
+- `state.*` key + `state.set` value previews (`key=` / `value=`).
+  Store op uses the resolved values; `redact_body_fields` continues
+  to layer on top.
+
+NOT covered (DSL-author responsibility or mitigated by existing
+machinery): outbound `http.*` body / headers / query (DEBUG-only,
+masked by `logging.redact_headers` / `redact_body_fields`),
+request-side `${incoming.headers.authorization}` echoes (not a
+constant), `assign:` → later `log:` taint propagation,
+`template:` call guard-response body previews (runtime response
+data, no DSL symbol to swap in — `redact_body_fields` is the
+mitigation).
+
+Fail-soft: if the raw parse itself fails (fringe case where a
+substituted constant value coincidentally makes YAML parseable
+where the raw form is not), the overlay is skipped and the DSL
+loads with pre-fix log output; the engine does not refuse to load.
+
+### 2. Rust public-API additions (#161)
+
+Affects Rust embedders only (no downstream library consumer known
+— Ruuter ships as a binary). YAML in, YAML out, `/_/sources`,
+serialisation all work unchanged.
+
+- New public type `crate::dsl::interpolate::InterpolatedExpr
+  { raw, resolved }` with `::new(raw, resolved)` and
+  `::from_literal(s)`.
+- `crate::steps::Condition.condition` changes from `String` to
+  `InterpolatedExpr` (the one field-type change).
+- `crate::steps::LogStep` gains `log_resolved: Option<Value>`
+  (`#[serde(skip)]`).
+- `crate::steps::ReturnStep` gains `return_value_resolved:
+  Option<Value>` (`#[serde(skip)]`).
+- `crate::steps::HttpArgs` gains `url_resolved: Option<String>`
+  (`#[serde(skip, default)]`).
+- `crate::steps::StateOp::{Get,Delete}` gain `key_resolved:
+  Option<String>`; `StateOp::Set` gains both `key_resolved` and
+  `value_resolved: Option<Value>` (all `#[serde(skip, default)]`).
+
+`/_/sources` + any direct serialiser callers now carry the author's
+raw symbolic form for `return:`, `log:`, `http.*` URL, and
+`state.*` key/value — operator intent preserved, no secret round-
+trips through disk.
+
+### 3. Test-harness consolidation (#161)
+
+Pre-existing boilerplate — `SharedBuf` / `MakeWriter` / `capture`
+— was copy-pasted across 8 subscriber-capturing test files. Moved
+to `tests/common/mod.rs` so new test files import rather than
+duplicate. The common `capture()` is now parameterised on
+`tracing::Level` (INFO for step-log tests, WARN for config-boot
+tests). `tests/issue_T5_statestore_bounded.rs` keeps its own
+mutex-wrapped `CaptureGuard` because it deliberately serialises
+parallel test threads; it still shares `SharedBuf` with common.
 
 ## Behaviour-change surface as of v0.13.0-rc (OTLP continuity: #155 supersedes #151)
 
