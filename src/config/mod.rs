@@ -1239,13 +1239,21 @@ pub fn warn_on_stale_config_fields(config: &AppConfig) {
     // stop_in_case_of_exception drift. Fire ONE WARN naming the
     // field + doc so an operator that skipped the setup step
     // sees it in the same log stream as "Loaded config from …".
-    if config.csrf.allowed_origins.is_empty() {
+    //
+    // NW-1 (2026-11-26) — the WARN is only load-bearing when the
+    // process is reachable from the network. A dev / test / sidecar
+    // binary on loopback-only can legitimately run with an empty
+    // allowlist; firing the WARN there is noise. Gate on
+    // `has_non_loopback_listener` (same gate T-9 uses for the OWASP-
+    // baseline WARN) so the signal correlates with operator intent.
+    if config.csrf.allowed_origins.is_empty() && has_non_loopback_listener(config) {
         tracing::warn!(
-            "config: csrf.allowed_origins is empty — Origin/Referer CSRF check is \
-             BYPASSED for state-changing methods (h2ck.me v1 T-13). Add the origins \
-             your web app posts from, or intentionally accept the bypass (single- \
-             tenant admin surface behind a same-origin reverse proxy). See \
-             book/src/framework/csrf.md for the mechanism."
+            "config: csrf.allowed_origins is empty on a network-reachable listener \
+             — Origin/Referer CSRF check is BYPASSED for state-changing methods \
+             (h2ck.me v1 T-13 + NW-1). Add the origins your web app posts from, or \
+             intentionally accept the bypass (single-tenant admin surface behind a \
+             same-origin reverse proxy). See book/src/framework/csrf.md for the \
+             mechanism."
         );
     }
 }

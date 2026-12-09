@@ -20,7 +20,7 @@
 
 #![allow(clippy::field_reassign_with_default)]
 
-use ruuter_on_rust::config::{warn_on_stale_config_fields, AppConfig, CsrfConfig};
+use ruuter_on_rust::config::{warn_on_stale_config_fields, AppConfig, CsrfConfig, ListenerConfig};
 
 // Subscriber pattern reused from issue_92 / T-1 / T-5.
 use std::io;
@@ -142,5 +142,80 @@ fn warn_fires_exactly_once() {
     assert_eq!(
         hits, 1,
         "expected exactly one CSRF WARN, got {hits}:\n{out}"
+    );
+}
+
+// NW-1 (2026-11-26) — the T-13 WARN is gated on a non-loopback
+// listener. These tests pin both directions so a future refactor
+// that flips the gate catches here.
+
+fn loopback_listener() -> ListenerConfig {
+    ListenerConfig {
+        name: Some("loopback".into()),
+        bind: Some("127.0.0.1:8080".into()),
+        unix: None,
+        http2: false,
+    }
+}
+
+fn public_listener() -> ListenerConfig {
+    ListenerConfig {
+        name: Some("public".into()),
+        bind: Some("0.0.0.0:8080".into()),
+        unix: None,
+        http2: false,
+    }
+}
+
+#[test]
+fn nw1_loopback_only_listener_skips_csrf_warn() {
+    let buf = SharedBuf::new();
+    let _g = capture(buf.clone());
+    let mut cfg = AppConfig::default();
+    // Explicit 127.0.0.1 bind — the whole point of NW-1.
+    cfg.listeners = vec![loopback_listener()];
+    // Empty allowed_origins (default) — would WARN without the gate.
+    warn_on_stale_config_fields(&cfg);
+    drop(_g);
+    let out = buf.contents();
+    assert!(
+        !out.contains("csrf.allowed_origins"),
+        "loopback-only listener must NOT fire the CSRF WARN; got:\n{out}"
+    );
+}
+
+#[test]
+fn nw1_non_loopback_listener_still_warns() {
+    let buf = SharedBuf::new();
+    let _g = capture(buf.clone());
+    let mut cfg = AppConfig::default();
+    cfg.listeners = vec![public_listener()];
+    warn_on_stale_config_fields(&cfg);
+    drop(_g);
+    let out = buf.contents();
+    assert!(
+        out.contains("csrf.allowed_origins"),
+        "0.0.0.0 bind MUST fire the CSRF WARN; got:\n{out}"
+    );
+    // NW-1 phrasing — mention the "network-reachable" context so
+    // operators grepping logs can correlate with T-9's baseline WARN.
+    assert!(
+        out.contains("network-reachable"),
+        "WARN message must name the network-reachable context; got:\n{out}"
+    );
+}
+
+#[test]
+fn nw1_mixed_loopback_and_public_listeners_warn() {
+    let buf = SharedBuf::new();
+    let _g = capture(buf.clone());
+    let mut cfg = AppConfig::default();
+    cfg.listeners = vec![loopback_listener(), public_listener()];
+    warn_on_stale_config_fields(&cfg);
+    drop(_g);
+    let out = buf.contents();
+    assert!(
+        out.contains("csrf.allowed_origins"),
+        "any non-loopback listener in the set must fire the CSRF WARN; got:\n{out}"
     );
 }

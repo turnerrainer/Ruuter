@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y \
 
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
+COPY preflight ./preflight
 RUN cargo build --release
 
 FROM debian:bookworm-slim
@@ -47,6 +48,10 @@ COPY constants.ini ./constants.ini
 EXPOSE 8080
 RUN useradd -m -u 1000 ruuter && chown -R ruuter:ruuter /app
 USER ruuter
+
+# XF-003: K8s / compose can detect a wedged container before probes expire.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:8080/_/health || exit 1
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["/app/ruuter-on-rust"]

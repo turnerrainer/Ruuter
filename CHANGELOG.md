@@ -104,6 +104,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/security.rs::traceparent_adopted_from_request_and_echoed`.
 ### Fixed
 
+- **NW-1 (pentest-readiness Tier-1): `csrf.allowed_origins` empty-list
+  WARN is gated on a non-loopback listener.** The T-13 WARN previously
+  fired unconditionally — a dev / test / loopback-only sidecar that
+  legitimately has an empty `csrf.allowed_origins` list saw log noise
+  on every boot. Post-fix, the WARN only fires when at least one
+  listener binds a non-loopback address (same classifier T-9's
+  OWASP-baseline WARN uses, `has_non_loopback_listener`), so the
+  signal correlates with operator intent: loopback → quiet, public
+  → loud. No wire change; no API change; patch-RC classification.
+
+  Pre-fix:
+  - `csrf.allowed_origins: []` + `bind: 127.0.0.1:8080` → WARN fires
+    (noisy false positive on dev loops).
+  - `csrf.allowed_origins: []` + `bind: 0.0.0.0:8080` → WARN fires.
+
+  Post-fix:
+  - `csrf.allowed_origins: []` + `bind: 127.0.0.1:8080` → silent.
+  - `csrf.allowed_origins: []` + `bind: 0.0.0.0:8080` → WARN fires
+    (message now names the network-reachable context so operators
+    grepping logs can correlate with T-9's baseline WARN).
+
+  Migration: operators who intentionally rely on an empty allowlist
+  on a loopback-only listener no longer need to silence the WARN
+  with filter rules.
+
+  Regression pin: `tests/issue_T13_csrf_empty_origins_warn.rs`
+  (new tests `nw1_loopback_only_listener_skips_csrf_warn`,
+  `nw1_non_loopback_listener_still_warns`,
+  `nw1_mixed_loopback_and_public_listeners_warn`).
+
 - **CI — `audit` + `deny` jobs restored to green after `pin-project-lite
   0.2.17` was yanked.** `cargo audit --deny warnings` and
   `cargo-deny-action` started failing on every branch once the yank

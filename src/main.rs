@@ -135,6 +135,46 @@ async fn main() {
         );
     }
 
+    // Fleet-wide preflight (banned-defaults registry + NW-8 DSL demo-token
+    // scanner). Walks the resolved config as JSON and refuses to boot in
+    // prod / staging on any banned-literal / banned-substring hit, any
+    // missing-required env, or any DSL file carrying a known demo-token
+    // string. Complements `warn_on_stale_config_fields` (silent-drop WARNs)
+    // with value-level ban enforcement.
+    {
+        let preflight_env = ruuter_on_rust::preflight::EnvMode::from_env();
+        match serde_json::to_value(&config) {
+            Ok(cfg_json) => {
+                match ruuter_on_rust::preflight::run(
+                    &cfg_json,
+                    preflight_env,
+                    Some(config.config_path.as_path()),
+                ) {
+                    Ok(findings) => ruuter_on_rust::preflight::log_findings(&findings),
+                    Err(findings) => {
+                        ruuter_on_rust::preflight::log_findings(&findings);
+                        tracing::error!(
+                            event = "boot_fatal",
+                            reason = "preflight_banned_defaults",
+                            exit_code = 78,
+                            "refusing to boot: preflight banned-defaults check failed"
+                        );
+                        std::process::exit(78);
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::error!(
+                    event = "boot_fatal",
+                    reason = "preflight_serialisation",
+                    error = %e,
+                    "refusing to boot: cannot serialise config for preflight"
+                );
+                std::process::exit(78);
+            }
+        }
+    }
+
     // Install script-engine limits before any ScriptEngine::new() runs.
     scripting::install_default_limits(ScriptLimits {
         max_loop_iterations: config.scripting.max_loop_iterations,

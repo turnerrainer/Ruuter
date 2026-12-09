@@ -6,6 +6,7 @@ pub mod http_client;
 pub mod logging;
 pub mod observability;
 pub mod openapi;
+pub mod preflight;
 pub mod router;
 pub mod scripting;
 pub mod sources;
