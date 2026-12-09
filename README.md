@@ -3,37 +3,32 @@
 Rust implementation of Ruuter — a declarative REST/WebSocket router
 driven by YAML DSLs on disk.
 
-**Version:** 0.13.0-rc (pre-release; v1.0.0 is the next stable target) · **License:** Apache-2.0 · **Author:** Rainer Türner
+**Version:** 0.14.0-rc (pre-release; v1.0.0 is the next stable target) · **License:** Apache-2.0 · **Author:** Rainer Türner
 
-> **Upgrading from v0.12.1-rc?** Minor RC — new OTLP export surface
-> (PR #155, supersedes #151). All opt-in; with
-> `OTEL_EXPORTER_OTLP_ENDPOINT` unset, nothing changes.
+> **Upgrading from v0.13.0-rc?** Minor RC — DSL constants (`[#NAME]`
+> / `#{NAME}`) stay symbolic in step logs instead of leaking their
+> resolved values. Zero migration — existing YAML + `constants.ini`
+> files run identically.
 >
-> - **W3C trace continuity.** With OTLP export on, the exported
->   `http_request` span is now a child of the inbound `traceparent`
->   (new root when absent/invalid). Pre-fix it always started a new
->   unrelated trace. The propagated/echoed `traceparent` is the
->   request span's own context: `X-Trace-Id` = log `trace_id` =
->   exported trace id. Downstream services nest under Ruuter.
-> - **Proper SERVER span.** Kind SERVER, `http.response.status_code`
->   attribute, 5xx → Error status (4xx stays unset per OTel HTTP
->   semantic conventions).
-> - **Richer resource.** SDK defaults + `OTEL_RESOURCE_ATTRIBUTES`
->   merged; `service.name` (`OTEL_SERVICE_NAME`) and `service.version`
->   from Ruuter take precedence.
-> - **Transport choice + auth.** `OTEL_EXPORTER_OTLP_PROTOCOL` picks
->   `grpc` (default, port 4317) or `http/protobuf` (port 4318, POST
->   `<endpoint>/v1/traces`). TLS (`https://`) over OTLP/HTTP via
->   reqwest's default native-TLS; gRPC stays plaintext (`https://` +
->   gRPC logs a boot warning). `OTEL_EXPORTER_OTLP_HEADERS=k=v,...`
->   sent on every export, values never logged.
+> - **Secrets no longer leak via the step-log trail.** `switch`
+>   conditions, `log:` payloads, `return:` body previews, `http.*`
+>   URLs (plus the HTTP transport-failure WARN), and `state.*`
+>   `key=` / `value=` attributes now render the author's `[#NAME]`
+>   / `#{NAME}` form in logs. The engine still evaluates against
+>   the resolved value — DSL semantics unchanged.
+> - **Operator action: none.** No `constants.ini` edits, no
+>   `ruuter.yaml` knobs. `logging.redact_headers` /
+>   `redact_body_fields` continue to layer on top for runtime
+>   values that aren't DSL constants.
+> - **`/_/sources` + serialised DSL output** now carry the
+>   author's raw symbolic form rather than the resolved value, so
+>   admin dumps don't round-trip secrets to disk.
+> - **Rust-API additions** (affects embedders only; the binary is
+>   unchanged): new `InterpolatedExpr { raw, resolved }`;
+>   additional `*_resolved` `#[serde(skip)]` fields on
+>   `LogStep` / `ReturnStep` / `HttpArgs` / `StateOp::{Get,Set,Delete}`.
 >
-> **No API breaks.** New public symbols in `observability`
-> (`otel_active`, `otlp_transport_from_env`, `OtlpTransport`,
-> `otel_resource`, `build_span_exporter`, `set_parent_from_traceparent`,
-> `traceparent_of`) are additive. The export-off path is unchanged.
->
-> Full detail in [CHANGELOG.md § 0.13.0-rc](CHANGELOG.md#0130-rc---2026-12-03).
+> Full detail in [CHANGELOG.md § 0.14.0-rc](CHANGELOG.md#0140-rc---2026-12-09).
 
 ## Try it in one command
 
@@ -41,7 +36,7 @@ Multi-arch image (linux/amd64 + linux/arm64) on Docker Hub and GHCR:
 
 ```bash
 docker run -d --name ruuter -p 8080:8080 \
-    turnerrainer/ruuter:0.13.0-rc
+    turnerrainer/ruuter:0.14.0-rc
 ```
 
 - Health check: `curl http://localhost:8080/health` → `{"status":"ok"}`.
@@ -55,7 +50,7 @@ works out of the box. Mount your own tree to override:
 docker run -d --name ruuter -p 8080:8080 \
     -v $(pwd)/DSL:/app/DSL:ro \
     -v $(pwd)/constants.ini:/app/constants.ini:ro \
-    turnerrainer/ruuter:0.13.0-rc
+    turnerrainer/ruuter:0.14.0-rc
 ```
 
 Prefer a shorter pull recipe? While we're on release candidates,
@@ -78,12 +73,12 @@ version they'll be validating against:
 ```bash
 # Lint every DSL under ./DSL against constants.ini.
 docker run --rm -v "$PWD:/w" -w /w \
-    turnerrainer/ruuter:0.13.0-rc \
+    turnerrainer/ruuter:0.14.0-rc \
     dsl-lint --dsl DSL --constants constants.ini
 
 # Run every DSL-test scenario under ./DSL-tests.
 docker run --rm -v "$PWD:/w" -w /w \
-    turnerrainer/ruuter:0.13.0-rc \
+    turnerrainer/ruuter:0.14.0-rc \
     dsl-test --dsl DSL --tests DSL-tests --constants constants.ini
 ```
 
