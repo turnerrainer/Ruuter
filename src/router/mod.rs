@@ -1451,8 +1451,7 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
             *resp.body_mut() = axum::body::Body::empty();
             resp.headers_mut()
                 .remove(axum::http::header::CONTENT_LENGTH);
-            resp.headers_mut()
-                .remove(axum::http::header::CONTENT_TYPE);
+            resp.headers_mut().remove(axum::http::header::CONTENT_TYPE);
             for (k, v) in extra_headers {
                 if let (Ok(name), Ok(value)) = (
                     HeaderName::try_from(k.as_str()),

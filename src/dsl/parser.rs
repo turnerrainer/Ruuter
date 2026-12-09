@@ -41,7 +41,32 @@ impl DslParser {
         // comes first in the YAML, as the Ruuter DSL contract requires.
         let yaml: IndexMap<String, YamlValue> = serde_yaml_ng::from_str(&replaced)?;
         let steps = self.parse_steps(yaml)?;
-        let dsl = Dsl::new(steps);
+        let mut dsl = Dsl::new(steps);
+        // Issue #160 — the normal parse above read the substituted blob,
+        // so every `InterpolatedExpr` on the resulting Dsl currently has
+        // `raw == resolved` (both carry the post-substitution text). The
+        // step engine's log emitters need the author's symbolic form
+        // (constants kept as `[#NAME]` / `#{NAME}`) so that secrets
+        // registered in `constants.ini` never land in a log sink.
+        //
+        // Parse the unsubstituted source a second time and overlay the
+        // raw expressions onto the Dsl. The structural shape of the two
+        // parses is identical (substitution only replaces token spans in
+        // string values, never YAML structure), so a positional walk is
+        // enough. Second parse is boot/hot-reload only, not per-request.
+        //
+        // Fail-soft: if the raw parse itself fails (fringe case where a
+        // substituted constant value coincidentally makes YAML parseable
+        // where the raw form is not), we skip the overlay and leave
+        // `raw == resolved` on every `InterpolatedExpr`. That degrades
+        // to pre-fix log output — no crash, no refusal to load.
+        if let Ok(raw_yaml) = serde_yaml_ng::from_str::<IndexMap<String, YamlValue>>(content) {
+            overlay_raw_expressions(&mut dsl, &raw_yaml);
+        } else {
+            tracing::debug!(
+                "symbolic-logging overlay skipped: raw YAML parse failed where substituted succeeded"
+            );
+        }
         // Issue #75 — validate declaration posture flags at parse time
         // so a contradictory declaration (both strict:true and additive:true)
         // fails loudly at load rather than silently at request time.
@@ -426,6 +451,167 @@ fn validate_parallel_http(step_name: &str, body: &crate::steps::ParallelHttpBody
         }
     }
     Ok(())
+}
+
+/// Issue #160 — walk the unsubstituted-YAML tree in lockstep with the
+/// parsed Dsl and rewrite each leak-sensitive field to its pre-
+/// substitution source form. Called once per `parse_content` (boot /
+/// hot reload) so the cost is bounded and never on the request path.
+/// Silently skips any position where the raw YAML's shape has
+/// diverged from the Dsl — an unexpected shape here just means the
+/// symbolic form is unavailable for that slot, which degrades to
+/// pre-fix behaviour (logs carry the substituted form) rather than
+/// refusing to load the DSL.
+///
+/// Covered surfaces:
+/// - `switch[*].condition` → `Condition.condition.raw` on
+///   `InterpolatedExpr`. The step engine evaluates against
+///   `.resolved`; log emitters push `.raw`.
+/// - `log` (any shape — string, mapping, array) → swap: raw form
+///   moves into `LogStep.log`, the previously-held resolved form
+///   moves into `LogStep.log_resolved`. The executor evaluates the
+///   raw form (so JS `${runtime}` interpolations still resolve
+///   while `[#NAME]` stays verbatim); on JS error (e.g. the raw
+///   form puts `[#NAME]` in an identifier position) it falls back
+///   to `log_resolved`.
+/// - `return` (any shape) → swap: raw form moves into
+///   `ReturnStep.return_value`, resolved into
+///   `ReturnStep.return_value_resolved`. The executor uses the
+///   resolved form for the WIRE response body (so DSL semantics
+///   are preserved) and the raw form for the `return.body` log
+///   preview.
+/// - `call: http.*` `args.url` → raw form stays on `HttpArgs.url`,
+///   resolved form moves to `HttpArgs.url_resolved`. The executor
+///   dispatches against the resolved form; `http_extras` logs the
+///   raw form (which JS treats as a template literal, so
+///   `${runtime}` interpolations still evaluate while `[#CONST]`
+///   stays symbolic).
+/// - `state` ops' `key` + `set.value` fields → same pattern:
+///   `StateOp::{Get,Set,Delete}::key_resolved` + `Set::value_resolved`
+///   side channels. Executor reads resolved for the store; log
+///   emits raw (`[#CONST]` intact).
+///
+/// Swap-vs-overlay choice: for log and return we actually swap the
+/// values (raw into the serde-visible primary, resolved into the
+/// serde-skipped side channel) so that serialisation emits the
+/// symbolic form by default. That means `/_/sources` and any other
+/// consumer that round-trips a Dsl through JSON carries author
+/// intent, not the resolved secret.
+fn overlay_raw_expressions(dsl: &mut Dsl, raw_yaml: &IndexMap<String, YamlValue>) {
+    for (step_name, step) in dsl.steps.iter_mut() {
+        let Some(step_yaml) = raw_yaml.get(step_name) else {
+            continue;
+        };
+        match step {
+            DslStep::Switch(sw) => {
+                let Some(conds_yaml) = step_yaml.get("switch").and_then(|v| v.as_sequence()) else {
+                    continue;
+                };
+                for (i, cond_yaml) in conds_yaml.iter().enumerate() {
+                    let Some(raw_s) = cond_yaml.get("condition").and_then(|v| v.as_str()) else {
+                        continue;
+                    };
+                    if let Some(c) = sw.switch.get_mut(i) {
+                        c.condition.raw = raw_s.to_string();
+                    }
+                }
+            }
+            DslStep::Log(ls) => {
+                let Some(log_yaml) = step_yaml.get("log") else {
+                    continue;
+                };
+                if let Some(raw_value) = yaml_to_json_value(log_yaml) {
+                    if raw_value != ls.log {
+                        let resolved = std::mem::replace(&mut ls.log, raw_value);
+                        ls.log_resolved = Some(resolved);
+                    }
+                }
+            }
+            DslStep::Return(rs) => {
+                let Some(return_yaml) = step_yaml.get("return") else {
+                    continue;
+                };
+                if let Some(raw_value) = yaml_to_json_value(return_yaml) {
+                    if raw_value != rs.return_value {
+                        let resolved = std::mem::replace(&mut rs.return_value, raw_value);
+                        rs.return_value_resolved = Some(resolved);
+                    }
+                }
+            }
+            DslStep::Http(hs) => {
+                let Some(raw_url) = step_yaml
+                    .get("args")
+                    .and_then(|v| v.get("url"))
+                    .and_then(|v| v.as_str())
+                else {
+                    continue;
+                };
+                if raw_url != hs.args.url {
+                    let resolved = std::mem::replace(&mut hs.args.url, raw_url.to_string());
+                    hs.args.url_resolved = Some(resolved);
+                }
+            }
+            DslStep::State(ss) => {
+                let Some(state_yaml) = step_yaml.get("state") else {
+                    continue;
+                };
+                match &mut ss.state {
+                    crate::steps::StateOp::Get {
+                        key, key_resolved, ..
+                    }
+                    | crate::steps::StateOp::Delete { key, key_resolved } => {
+                        let raw_key = state_yaml
+                            .get("get")
+                            .or_else(|| state_yaml.get("delete"))
+                            .or_else(|| state_yaml.get("remove"))
+                            .and_then(|v| v.get("key"))
+                            .and_then(|v| v.as_str());
+                        if let Some(raw_s) = raw_key {
+                            if raw_s != key.as_str() {
+                                let resolved = std::mem::replace(key, raw_s.to_string());
+                                *key_resolved = Some(resolved);
+                            }
+                        }
+                    }
+                    crate::steps::StateOp::Set {
+                        key,
+                        key_resolved,
+                        value,
+                        value_resolved,
+                    } => {
+                        let set_yaml = state_yaml.get("set");
+                        if let Some(raw_s) =
+                            set_yaml.and_then(|v| v.get("key")).and_then(|v| v.as_str())
+                        {
+                            if raw_s != key.as_str() {
+                                let resolved = std::mem::replace(key, raw_s.to_string());
+                                *key_resolved = Some(resolved);
+                            }
+                        }
+                        if let Some(raw_v) = set_yaml
+                            .and_then(|v| v.get("value"))
+                            .and_then(yaml_to_json_value)
+                        {
+                            if &raw_v != value {
+                                let resolved = std::mem::replace(value, raw_v);
+                                *value_resolved = Some(resolved);
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Convert a `serde_yaml_ng::Value` into a `serde_json::Value` for
+/// use in the raw overlay. Returns `None` on YAML shapes that can't
+/// round-trip through JSON (`!!null` with a tag, binary scalars) —
+/// those are not expected inside a `log:` / `return:` field in any
+/// shipped DSL, and dropping them degrades gracefully.
+fn yaml_to_json_value(y: &YamlValue) -> Option<serde_json::Value> {
+    serde_json::to_value(y).ok()
 }
 
 /// Issue #137 — parse-time validation of a detach step.

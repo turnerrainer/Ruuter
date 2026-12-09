@@ -528,6 +528,7 @@ reply:
             "reply".into(),
             DslStep::Return(ReturnStep {
                 return_value: serde_json::json!("ok"),
+                return_value_resolved: None,
                 status: Some(serde_json::json!(200)),
                 headers: None,
                 wrapper: None,
@@ -568,6 +569,7 @@ fn missing_declaration_helper_skips_ws_bucket() {
             "reply".into(),
             DslStep::Return(ReturnStep {
                 return_value: serde_json::json!("ok"),
+                return_value_resolved: None,
                 status: Some(serde_json::json!(200)),
                 headers: None,
                 wrapper: None,

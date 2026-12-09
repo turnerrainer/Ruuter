@@ -175,50 +175,8 @@ fn raw_notes_malformed_yaml_returns_default() {
 // (or its absence). Pattern reused from issue_92.
 // ────────────────────────────────────────────────────────────────
 
-use std::io;
-use std::sync::{Arc, Mutex};
-use tracing_subscriber::fmt::MakeWriter;
-
-#[derive(Clone)]
-struct SharedBuf(Arc<Mutex<Vec<u8>>>);
-
-impl SharedBuf {
-    fn new() -> Self {
-        Self(Arc::new(Mutex::new(Vec::new())))
-    }
-    fn contents(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-    }
-}
-
-impl io::Write for SharedBuf {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> MakeWriter<'a> for SharedBuf {
-    type Writer = SharedBuf;
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
-fn capture(buf: SharedBuf) -> tracing::subscriber::DefaultGuard {
-    use tracing_subscriber::{fmt, EnvFilter};
-    let subscriber = fmt()
-        .with_writer(buf)
-        .with_max_level(tracing::Level::WARN)
-        .with_env_filter(EnvFilter::new("warn"))
-        .with_ansi(false)
-        .without_time()
-        .finish();
-    tracing::subscriber::set_default(subscriber)
-}
+mod common;
+use common::{capture, SharedBuf};
 
 /// Absent field → no WARN. The whole point of T-1: the pre-fix bug
 /// was that operators who never wrote the field got the uncapped
@@ -228,7 +186,7 @@ fn capture(buf: SharedBuf) -> tracing::subscriber::DefaultGuard {
 #[test]
 fn absent_field_emits_no_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let notes = raw_config_notes("port: 8080\n");
     warn_on_raw_config_notes(&notes);
     drop(_g);
@@ -242,7 +200,7 @@ fn absent_field_emits_no_warn() {
 #[test]
 fn numeric_field_emits_no_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let notes = raw_config_notes("http_response_size_limit: 8192\n");
     warn_on_raw_config_notes(&notes);
     drop(_g);
@@ -258,7 +216,7 @@ fn numeric_field_emits_no_warn() {
 #[test]
 fn explicit_null_emits_warn_naming_field() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let notes = raw_config_notes("http_response_size_limit: null\n");
     warn_on_raw_config_notes(&notes);
     drop(_g);
@@ -281,7 +239,7 @@ fn explicit_null_emits_warn_naming_field() {
 #[test]
 fn explicit_null_emits_exactly_one_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let notes = raw_config_notes("http_response_size_limit: null\n");
     warn_on_raw_config_notes(&notes);
     drop(_g);
@@ -299,7 +257,7 @@ fn explicit_null_emits_exactly_one_warn() {
 #[test]
 fn default_notes_emit_no_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     warn_on_raw_config_notes(&RawConfigNotes::default());
     drop(_g);
     let out = buf.contents();

@@ -749,6 +749,16 @@ impl HttpClient {
                 // `logging::error_chain` does for raised errors,
                 // so the DSL author sees the same detail either
                 // way.
+                //
+                // Issue #160 — reqwest's Display embeds the full
+                // request URL in every error message (`error sending
+                // request for url (...)`). If that URL was built
+                // from a `[#CONST]` constant, the resolved value
+                // would leak into this WARN. `without_url()` strips
+                // the URL from the error AND all nested sources;
+                // operators correlate via the per-step INFO line
+                // which carries the symbolic form in `url=`.
+                let err = err.without_url();
                 let full_message = format!("{}{}", err, crate::logging::error_chain(&err));
                 tracing::warn!(
                     http.error.kind = %kind,
@@ -824,6 +834,7 @@ impl HttpClient {
                     None => break,
                     Some(Err(e)) => {
                         let kind = classify_transport_error(&e);
+                        let e = e.without_url();
                         let full_message = format!("{}{}", e, crate::logging::error_chain(&e));
                         tracing::warn!(
                             http.error.kind = %kind,
@@ -857,6 +868,7 @@ impl HttpClient {
                 Ok(b) => b.to_vec(),
                 Err(e) => {
                     let kind = classify_transport_error(&e);
+                    let e = e.without_url();
                     let full_message = format!("{}{}", e, crate::logging::error_chain(&e));
                     tracing::warn!(
                         http.error.kind = %kind,

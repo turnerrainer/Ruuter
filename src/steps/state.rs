@@ -44,33 +44,62 @@ impl StepExecutor for StateStepExecutor {
         // surface a redacted preview of the value written, so the
         // log line answers "what did I actually store?" without a
         // second trip through the state store.
-        let (op, extras_key, hit, set_preview) = match &self.step.state {
-            StateOp::Get { key, into } => {
-                let key = self.evaluate_string(key, context)?;
-                let value = store.get(project, &key);
+        //
+        // Issue #160 — the store op uses the post-substitution
+        // `*_resolved` forms when the parser overlay saw a `[#CONST]`
+        // / `#{CONST}` reference; the log extras receive the RAW
+        // symbolic form (fallback to the resolved form only when the
+        // raw form fails JS parse, mirroring `log:` step handling).
+        // `${runtime}` interpolations in the raw form still evaluate
+        // normally — JS treats `[#NAME]` / `#{NAME}` as plain
+        // character sequences.
+        let (op, log_key, hit, set_preview) = match &self.step.state {
+            StateOp::Get {
+                key,
+                key_resolved,
+                into,
+            } => {
+                let eval_key =
+                    self.evaluate_string(key_resolved.as_deref().unwrap_or(key.as_str()), context)?;
+                let log_key = self.log_string(key, &eval_key, context);
+                let value = store.get(project, &eval_key);
                 let hit = value.is_some();
                 context.set_variable(into.clone(), value.unwrap_or(Value::Null));
-                ("get", key, Some(hit), None)
+                ("get", log_key, Some(hit), None)
             }
-            StateOp::Set { key, value } => {
-                let key = self.evaluate_string(key, context)?;
-                let evaluated = self.script_engine.evaluate(value, context)?;
-                let preview = preview_body_for_log(Some(&evaluated), &self.logging);
+            StateOp::Set {
+                key,
+                key_resolved,
+                value,
+                value_resolved,
+            } => {
+                let eval_key =
+                    self.evaluate_string(key_resolved.as_deref().unwrap_or(key.as_str()), context)?;
+                let log_key = self.log_string(key, &eval_key, context);
+                let eval_src = value_resolved.as_ref().unwrap_or(value);
+                let evaluated = self.script_engine.evaluate(eval_src, context)?;
+                let log_eval = match self.script_engine.evaluate(value, context) {
+                    Ok(v) => v,
+                    Err(_) => evaluated.clone(),
+                };
+                let preview = preview_body_for_log(Some(&log_eval), &self.logging);
                 // h2ck.me v1 T-5 — the cap check runs here. A
                 // project that has already reached
                 // `state.max_entries_per_project` fails the whole
                 // step cleanly instead of silently growing the map.
-                store.set(project, &key, evaluated)?;
-                ("set", key, None, preview)
+                store.set(project, &eval_key, evaluated)?;
+                ("set", log_key, None, preview)
             }
-            StateOp::Delete { key } => {
-                let key = self.evaluate_string(key, context)?;
-                store.delete(project, &key);
-                ("delete", key, None, None)
+            StateOp::Delete { key, key_resolved } => {
+                let eval_key =
+                    self.evaluate_string(key_resolved.as_deref().unwrap_or(key.as_str()), context)?;
+                let log_key = self.log_string(key, &eval_key, context);
+                store.delete(project, &eval_key);
+                ("delete", log_key, None, None)
             }
         };
 
-        let mut extras = StepLogExtras::new().push("op", op).push("key", extras_key);
+        let mut extras = StepLogExtras::new().push("op", op).push("key", log_key);
         if let Some(hit) = hit {
             extras = extras.push("hit", hit);
         }
@@ -94,6 +123,23 @@ impl StateStepExecutor {
             Value::String(s) => s,
             other => other.to_string(),
         })
+    }
+
+    /// Issue #160 — render the log form of a key by evaluating `raw`
+    /// through the script engine. JS template-literal evaluation keeps
+    /// `[#NAME]` / `#{NAME}` as plain character sequences while
+    /// `${runtime}` interpolations still resolve. Falls back to the
+    /// already-computed `eval_fallback` when the raw form fails JS
+    /// parse (e.g. a constant in a JS-identifier position).
+    fn log_string(&self, raw: &str, eval_fallback: &str, context: &ExecutionContext) -> String {
+        match self
+            .script_engine
+            .evaluate(&Value::String(raw.to_string()), context)
+        {
+            Ok(Value::String(s)) => s,
+            Ok(other) => other.to_string(),
+            Err(_) => eval_fallback.to_string(),
+        }
     }
 }
 

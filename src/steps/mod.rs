@@ -483,14 +483,38 @@ pub struct StateStep {
 pub enum StateOp {
     /// Read `key` from the project-scoped store into context variable `into`.
     /// Missing keys bind `null`.
-    Get { key: String, into: String },
+    Get {
+        key: String,
+        /// Issue #160 — post-substitution form of `key`. Populated by
+        /// the parser only when `[#NAME]` / `#{NAME}` references were
+        /// substituted; executor evaluates against this when present,
+        /// falls back to `key` otherwise. Log layer always reads `key`
+        /// (symbolic form).
+        #[serde(skip, default)]
+        key_resolved: Option<String>,
+        into: String,
+    },
     /// Write `value` (evaluated through the script engine) under `key`.
-    Set { key: String, value: Value },
+    Set {
+        key: String,
+        #[serde(skip, default)]
+        key_resolved: Option<String>,
+        value: Value,
+        /// Issue #160 — post-substitution form of `value`. Same semantics
+        /// as `key_resolved`: executor reads resolved when present; log
+        /// preview reads `value` (symbolic form).
+        #[serde(skip, default)]
+        value_resolved: Option<Value>,
+    },
     /// Remove `key`. No error if absent. Accepts both `delete:` and
     /// `remove:` as YAML keys — DSL authors coming from Java Ruuter
     /// or from a Redis/DEL background reach for either verb.
     #[serde(alias = "remove")]
-    Delete { key: String },
+    Delete {
+        key: String,
+        #[serde(skip, default)]
+        key_resolved: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -504,8 +528,26 @@ pub struct AssignStep {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ReturnStep {
+    /// Issue #160 — after the parser's raw overlay, this field holds
+    /// the author's symbolic form (`[#NAME]` / `#{NAME}` references
+    /// intact). It is what the YAML / JSON serialiser emits (so
+    /// `/_/sources` and similar never leak the resolved value) and
+    /// what the log preview evaluates. The ACTUAL wire response body
+    /// comes from `return_value_resolved` (if present — which is the
+    /// post-substitution text ready for JS eval). In-memory
+    /// constructors that build a ReturnStep from code supply the
+    /// literal value here directly and leave `return_value_resolved`
+    /// as `None`; the executor then falls through to this field for
+    /// both purposes.
     #[serde(rename = "return")]
     pub return_value: Value,
+    /// Issue #160 — post-substitution form of `return_value`,
+    /// populated by the parser only when a `[#NAME]` / `#{NAME}`
+    /// reference was substituted. Used at execute time to render the
+    /// wire response body. `#[serde(skip)]` — kept out of the
+    /// serialised form so round-trips always emit symbols.
+    #[serde(skip)]
+    pub return_value_resolved: Option<Value>,
     /// HTTP status: literal u16 OR a script expression like
     /// `${upstream.response.status}` that evaluates to a u16.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -549,6 +591,14 @@ pub struct HttpStep {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct HttpArgs {
     pub url: String,
+    /// Issue #160 — post-substitution form of `url`, populated by the
+    /// parser only when `[#NAME]` / `#{NAME}` references were
+    /// substituted. Executor dispatches against this when present;
+    /// `http_extras` always logs `url` (symbolic form). `#[serde(skip)]`
+    /// so `/_/sources` round-trips emit author intent, not resolved
+    /// URLs.
+    #[serde(skip, default)]
+    pub url_resolved: Option<String>,
     /// Body — any JSON value. Object (map), array, or scalar all work.
     /// Use a YAML mapping for explicit fields, or `${incoming.body}` to
     /// pass the inbound body through verbatim.
@@ -583,7 +633,12 @@ pub struct SwitchStep {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Condition {
-    pub condition: String,
+    /// Issue #160 — stored as an `InterpolatedExpr` so the step engine
+    /// can evaluate against the post-substitution form while step-log
+    /// emitters push the pre-substitution symbolic form. Deserialises
+    /// from a bare YAML string via `serde(from = "String")`; the raw
+    /// form is populated by the parser's second-pass overlay.
+    pub condition: crate::dsl::interpolate::InterpolatedExpr,
     pub next: String,
 }
 
@@ -593,10 +648,26 @@ pub struct LogStep {
     /// (the classic single-line form), a mapping (structured key/value
     /// log payload), or an array. Every string leaf runs through the
     /// script engine so `${…}` interpolation works the same as
-    /// `assign:`, `template.body:`, `http.args.body:`. Rendering to
-    /// the log sink stays "string → as-is, else compact JSON",
-    /// sanitised for CR/LF and truncated at 256 chars.
+    /// `assign:`, `template.body:`, `http.args.body:`.
+    ///
+    /// Issue #160 — after the parser's raw overlay, this field
+    /// carries the author's symbolic form (`[#NAME]` / `#{NAME}`
+    /// references intact). The log executor evaluates it through
+    /// the JS engine, which treats constant references as plain
+    /// string literals: `${runtime}` interpolations resolve against
+    /// the request context, but `[#NAME]` stays verbatim in the
+    /// output. The emitted `msg=` attribute therefore carries
+    /// symbols, not secret values. `log_resolved` is the fallback
+    /// when raw-form evaluation fails (rare — happens when a DSL
+    /// uses `[#NAME]` in a JS identifier position, e.g.
+    /// `${some_func([#NAME])}`).
     pub log: Value,
+    /// Issue #160 — post-substitution form of `log`, populated by
+    /// the parser only when a `[#NAME]` / `#{NAME}` reference was
+    /// substituted. Used as a fallback if evaluating the raw form
+    /// through JS fails. `#[serde(skip)]` — never on the YAML wire.
+    #[serde(skip)]
+    pub log_resolved: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
     #[serde(flatten)]

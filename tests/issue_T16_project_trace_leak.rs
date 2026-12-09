@@ -24,8 +24,11 @@
 
 #![allow(clippy::field_reassign_with_default)]
 
+mod common;
+
 use axum::body::Body;
 use axum::http::Request;
+use common::{capture, SharedBuf};
 use ruuter_on_rust::config::AppConfig;
 use ruuter_on_rust::dsl::loader::DslLoader;
 use ruuter_on_rust::http_client::HttpClient;
@@ -34,11 +37,9 @@ use ruuter_on_rust::state::StateStore;
 use ruuter_on_rust::steps::engine::StepEngine;
 use ruuter_on_rust::ws::WsRegistry;
 use std::collections::HashMap;
-use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tower::ServiceExt;
-use tracing_subscriber::fmt::MakeWriter;
 
 fn uuid() -> String {
     let nanos = SystemTime::now()
@@ -73,47 +74,6 @@ fn build_router(files: &[(&str, &str)]) -> DslRouter {
     DslRouter::from_arc(shared, loaded.guards, cfg, StateStore::new(), ws, engine)
 }
 
-#[derive(Clone)]
-struct SharedBuf(Arc<Mutex<Vec<u8>>>);
-
-impl SharedBuf {
-    fn new() -> Self {
-        Self(Arc::new(Mutex::new(Vec::new())))
-    }
-    fn contents(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-    }
-}
-
-impl io::Write for SharedBuf {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> MakeWriter<'a> for SharedBuf {
-    type Writer = SharedBuf;
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
-fn capture(buf: SharedBuf) -> tracing::subscriber::DefaultGuard {
-    use tracing_subscriber::{fmt, EnvFilter};
-    let subscriber = fmt()
-        .with_writer(buf)
-        .with_max_level(tracing::Level::INFO)
-        .with_env_filter(EnvFilter::new("info"))
-        .with_ansi(false)
-        .without_time()
-        .finish();
-    tracing::subscriber::set_default(subscriber)
-}
-
 const OK_RESPONSE: &str = r#"
 respond:
   return: { ok: true }
@@ -125,7 +85,7 @@ respond:
 async fn known_project_appears_verbatim_in_access_log() {
     let router = build_router(&[("svc/GET/ping.yml", OK_RESPONSE)]);
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::INFO);
     let app = router.build_axum_router();
     let _ = app
         .oneshot(
@@ -150,7 +110,7 @@ async fn known_project_appears_verbatim_in_access_log() {
 async fn unknown_project_appears_as_unknown_in_access_log() {
     let router = build_router(&[("svc/GET/ping.yml", OK_RESPONSE)]);
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::INFO);
     let app = router.build_axum_router();
     let _ = app
         .oneshot(
@@ -184,7 +144,7 @@ async fn unknown_project_full_route_still_in_http_route() {
     // first segment leaking into the semantic `dsl.project` field.
     let router = build_router(&[("svc/GET/ping.yml", OK_RESPONSE)]);
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::INFO);
     let app = router.build_axum_router();
     let _ = app
         .oneshot(
@@ -213,7 +173,7 @@ async fn empty_path_defaults_to_unknown() {
     // registered project → surfaces as <unknown>.
     let router = build_router(&[("svc/GET/ping.yml", OK_RESPONSE)]);
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::INFO);
     let app = router.build_axum_router();
     let _ = app
         .oneshot(

@@ -60,6 +60,7 @@ fn tiny_dsl_with_exprs(exprs: &[&str]) -> Dsl {
         "respond".into(),
         DslStep::Return(ReturnStep {
             return_value: json!({"ok": true}),
+            return_value_resolved: None,
             status: None,
             headers: None,
             wrapper: None,

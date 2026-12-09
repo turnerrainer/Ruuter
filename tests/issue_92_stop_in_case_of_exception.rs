@@ -105,59 +105,8 @@ fn warn_guard_only_fires_on_explicit_false() {
 // inspects what came out.
 // ────────────────────────────────────────────────────────────────
 
-use std::io;
-use std::sync::{Arc, Mutex};
-use tracing_subscriber::fmt::MakeWriter;
-
-/// `MakeWriter` that appends every write into a shared `Vec<u8>` so
-/// the test can inspect the captured tracing output. Each test
-/// builds its own instance; the scoped subscriber (via
-/// `tracing::subscriber::set_default`) means parallel test threads
-/// don't inherit ours.
-#[derive(Clone)]
-struct SharedBuf(Arc<Mutex<Vec<u8>>>);
-
-impl SharedBuf {
-    fn new() -> Self {
-        Self(Arc::new(Mutex::new(Vec::new())))
-    }
-    fn contents(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-    }
-}
-
-impl io::Write for SharedBuf {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> MakeWriter<'a> for SharedBuf {
-    type Writer = SharedBuf;
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
-/// Install `buf` as the tracing sink for the current thread and
-/// return a scoped guard. Callers keep the guard alive for the
-/// duration of the test body — dropping it restores the previous
-/// subscriber so parallel test threads don't inherit ours.
-fn capture(buf: SharedBuf) -> tracing::subscriber::DefaultGuard {
-    use tracing_subscriber::{fmt, EnvFilter};
-    let subscriber = fmt()
-        .with_writer(buf)
-        .with_max_level(tracing::Level::WARN)
-        .with_env_filter(EnvFilter::new("warn"))
-        .with_ansi(false)
-        .without_time()
-        .finish();
-    tracing::subscriber::set_default(subscriber)
-}
+mod common;
+use common::{capture, SharedBuf};
 
 /// Absent field → no `stop_in_case_of_exception` line in captured
 /// warnings. Pre-#92 this test would have failed: absent field
@@ -165,7 +114,7 @@ fn capture(buf: SharedBuf) -> tracing::subscriber::DefaultGuard {
 #[test]
 fn absent_field_emits_no_warn_line() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let cfg: AppConfig = serde_yaml_ng::from_str("{}").unwrap();
     ruuter_on_rust::config::warn_on_stale_config_fields(&cfg);
     drop(_g);
@@ -180,7 +129,7 @@ fn absent_field_emits_no_warn_line() {
 #[test]
 fn explicit_true_emits_no_warn_line() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let cfg: AppConfig = serde_yaml_ng::from_str("stop_in_case_of_exception: true").unwrap();
     ruuter_on_rust::config::warn_on_stale_config_fields(&cfg);
     drop(_g);
@@ -197,7 +146,7 @@ fn explicit_true_emits_no_warn_line() {
 #[test]
 fn explicit_false_emits_warn_line_naming_the_field() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let cfg: AppConfig = serde_yaml_ng::from_str("stop_in_case_of_exception: false").unwrap();
     ruuter_on_rust::config::warn_on_stale_config_fields(&cfg);
     drop(_g);
@@ -222,7 +171,7 @@ fn explicit_false_emits_warn_line_naming_the_field() {
 #[test]
 fn explicit_false_emits_exactly_one_warn_line() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let cfg: AppConfig = serde_yaml_ng::from_str("stop_in_case_of_exception: false").unwrap();
     ruuter_on_rust::config::warn_on_stale_config_fields(&cfg);
     drop(_g);
