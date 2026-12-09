@@ -23,6 +23,58 @@
 
 use once_cell::sync::Lazy;
 use regex::{Captures, Regex};
+use serde::{Deserialize, Serialize};
+
+/// A DSL-authored string that carries both its pre-substitution form
+/// (`raw`, with `[#NAME]` / `#{NAME}` markers intact) and its
+/// post-substitution form (`resolved`, usable for JS evaluation).
+///
+/// Issue #160 — the step engine evaluates against `resolved` so the
+/// DSL behaves identically to the pre-fix code, but log emitters push
+/// `raw` so registered constants (including secret tokens) never land
+/// in a log sink. Serialising defaults to the raw form so a
+/// round-tripped DSL preserves the author's `[#NAME]` references.
+///
+/// `serde(from = "String")` is a deliberate choice: the YAML form on
+/// disk is a bare scalar (`condition: "${x == '[#TOKEN]'}"`), not a
+/// mapping. The post-parse constructor seeds `raw == resolved` with
+/// the substituted text; the parser's second-pass overlay
+/// (`parser::overlay_raw_expressions`) later rewrites `raw` from a
+/// parse of the unsubstituted source so the symbolic form survives.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(from = "String", into = "String")]
+pub struct InterpolatedExpr {
+    pub raw: String,
+    pub resolved: String,
+}
+
+impl InterpolatedExpr {
+    pub fn new(raw: String, resolved: String) -> Self {
+        Self { raw, resolved }
+    }
+
+    /// Constructs an expression whose `raw` equals its `resolved`.
+    /// Call this when the string came from code (not the DSL parser)
+    /// and has no symbolic form to preserve.
+    pub fn from_literal(s: String) -> Self {
+        Self {
+            raw: s.clone(),
+            resolved: s,
+        }
+    }
+}
+
+impl From<String> for InterpolatedExpr {
+    fn from(s: String) -> Self {
+        Self::from_literal(s)
+    }
+}
+
+impl From<InterpolatedExpr> for String {
+    fn from(e: InterpolatedExpr) -> Self {
+        e.raw
+    }
+}
 
 /// One regex covering both syntaxes. Alternation groups:
 ///

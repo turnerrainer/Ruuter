@@ -20,58 +20,15 @@
 
 #![allow(clippy::field_reassign_with_default)]
 
+mod common;
+
+use common::{capture, SharedBuf};
 use ruuter_on_rust::config::{warn_on_stale_config_fields, AppConfig, CsrfConfig, ListenerConfig};
-
-// Subscriber pattern reused from issue_92 / T-1 / T-5.
-use std::io;
-use std::sync::{Arc, Mutex};
-use tracing_subscriber::fmt::MakeWriter;
-
-#[derive(Clone)]
-struct SharedBuf(Arc<Mutex<Vec<u8>>>);
-
-impl SharedBuf {
-    fn new() -> Self {
-        Self(Arc::new(Mutex::new(Vec::new())))
-    }
-    fn contents(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-    }
-}
-
-impl io::Write for SharedBuf {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> MakeWriter<'a> for SharedBuf {
-    type Writer = SharedBuf;
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
-fn capture(buf: SharedBuf) -> tracing::subscriber::DefaultGuard {
-    use tracing_subscriber::{fmt, EnvFilter};
-    let subscriber = fmt()
-        .with_writer(buf)
-        .with_max_level(tracing::Level::WARN)
-        .with_env_filter(EnvFilter::new("warn"))
-        .with_ansi(false)
-        .without_time()
-        .finish();
-    tracing::subscriber::set_default(subscriber)
-}
 
 #[test]
 fn default_config_emits_csrf_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     // Default cfg: csrf.allowed_origins is empty.
     let cfg = AppConfig::default();
     warn_on_stale_config_fields(&cfg);
@@ -90,7 +47,7 @@ fn default_config_emits_csrf_warn() {
 #[test]
 fn populated_allowed_origins_emits_no_csrf_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let mut cfg = AppConfig::default();
     cfg.csrf = CsrfConfig {
         allowed_origins: vec!["https://app.example.com".to_string()],
@@ -108,7 +65,7 @@ fn populated_allowed_origins_emits_no_csrf_warn() {
 #[test]
 fn absent_csrf_yaml_field_still_warns() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let yaml = "port: 8080\n";
     let cfg: AppConfig = serde_yaml_ng::from_str(yaml).expect("parse");
     warn_on_stale_config_fields(&cfg);
@@ -120,7 +77,7 @@ fn absent_csrf_yaml_field_still_warns() {
 #[test]
 fn explicit_empty_list_in_yaml_still_warns() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let yaml = "csrf:\n  allowed_origins: []\n";
     let cfg: AppConfig = serde_yaml_ng::from_str(yaml).expect("parse");
     warn_on_stale_config_fields(&cfg);
@@ -132,7 +89,7 @@ fn explicit_empty_list_in_yaml_still_warns() {
 #[test]
 fn warn_fires_exactly_once() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let cfg = AppConfig::default();
     warn_on_stale_config_fields(&cfg);
     drop(_g);
@@ -170,7 +127,7 @@ fn public_listener() -> ListenerConfig {
 #[test]
 fn nw1_loopback_only_listener_skips_csrf_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let mut cfg = AppConfig::default();
     // Explicit 127.0.0.1 bind — the whole point of NW-1.
     cfg.listeners = vec![loopback_listener()];
@@ -187,7 +144,7 @@ fn nw1_loopback_only_listener_skips_csrf_warn() {
 #[test]
 fn nw1_non_loopback_listener_still_warns() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let mut cfg = AppConfig::default();
     cfg.listeners = vec![public_listener()];
     warn_on_stale_config_fields(&cfg);
@@ -208,7 +165,7 @@ fn nw1_non_loopback_listener_still_warns() {
 #[test]
 fn nw1_mixed_loopback_and_public_listeners_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let mut cfg = AppConfig::default();
     cfg.listeners = vec![loopback_listener(), public_listener()];
     warn_on_stale_config_fields(&cfg);

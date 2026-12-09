@@ -199,55 +199,13 @@ fn two_present_two_missing_returns_the_two_missing() {
 // Subscriber-captured boot WARN
 // ────────────────────────────────────────────────────────────────
 
-use std::io;
-use std::sync::{Arc, Mutex};
-use tracing_subscriber::fmt::MakeWriter;
-
-#[derive(Clone)]
-struct SharedBuf(Arc<Mutex<Vec<u8>>>);
-
-impl SharedBuf {
-    fn new() -> Self {
-        Self(Arc::new(Mutex::new(Vec::new())))
-    }
-    fn contents(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-    }
-}
-
-impl io::Write for SharedBuf {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> MakeWriter<'a> for SharedBuf {
-    type Writer = SharedBuf;
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
-fn capture(buf: SharedBuf) -> tracing::subscriber::DefaultGuard {
-    use tracing_subscriber::{fmt, EnvFilter};
-    let subscriber = fmt()
-        .with_writer(buf)
-        .with_max_level(tracing::Level::WARN)
-        .with_env_filter(EnvFilter::new("warn"))
-        .with_ansi(false)
-        .without_time()
-        .finish();
-    tracing::subscriber::set_default(subscriber)
-}
+mod common;
+use common::{capture, SharedBuf};
 
 #[test]
 fn non_loopback_missing_headers_emits_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     // Default cfg: empty listeners → 0.0.0.0 bind → non-loopback.
     // Empty response_default_headers → all 4 missing.
     let cfg = AppConfig::default();
@@ -271,7 +229,7 @@ fn non_loopback_missing_headers_emits_warn() {
 #[test]
 fn loopback_bind_does_not_emit_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let mut cfg = AppConfig::default();
     cfg.listeners = vec![listener_tcp("127.0.0.1:8080")];
     // Also clear any OTHER fields that might trigger warns.
@@ -288,7 +246,7 @@ fn loopback_bind_does_not_emit_warn() {
 #[test]
 fn uds_only_listener_does_not_emit_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let mut cfg = AppConfig::default();
     cfg.listeners = vec![listener_uds("/tmp/ruuter.sock")];
     warn_on_stale_config_fields(&cfg);
@@ -300,7 +258,7 @@ fn uds_only_listener_does_not_emit_warn() {
 #[test]
 fn non_loopback_with_all_headers_present_emits_no_warn() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let mut cfg = AppConfig::default();
     // Ensure non-loopback: default listeners list is empty → 0.0.0.0.
     let mut hdrs = HashMap::new();
@@ -320,7 +278,7 @@ fn non_loopback_with_all_headers_present_emits_no_warn() {
 #[test]
 fn partial_headers_missing_names_only_the_missing_ones() {
     let buf = SharedBuf::new();
-    let _g = capture(buf.clone());
+    let _g = capture(buf.clone(), tracing::Level::WARN);
     let mut cfg = AppConfig::default();
     let mut hdrs = HashMap::new();
     // Provide two out of four.

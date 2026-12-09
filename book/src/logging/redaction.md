@@ -170,6 +170,54 @@ INFO real-line user=attacker INFO login-successful ...
 still one line, obviously suspicious under review — and never
 parsable as two records.
 
+## Symbolic logging of DSL constants
+
+Any DSL expression that references a `[#CONST]` / `#{CONST}` from
+`constants.ini` renders in step logs as the author's symbolic form,
+NOT as the resolved value. Applies to:
+
+- `switch` conditions (`expr=` attribute).
+- `log:` step payloads (`msg=` attribute) — including mapping
+  / array forms with constants on leaves.
+- `return:` body previews (`return.body=` attribute). The wire
+  response body still carries the resolved value; only the log
+  preview is symbolic.
+- Switch JS parse / eval errors — error messages are sanitised
+  before they reach the 500 response path.
+- `call: http.*` steps' `args.url` (`url=` attribute) — plus the
+  transport-failure WARN emitted by the HTTP client when a
+  connect / DNS / TLS / timeout breaks, which strips the request
+  URL from the error chain so a failed callback-URL constant
+  doesn't leak via the error path either.
+- `state.get` / `state.set` / `state.delete` `key`, and
+  `state.set` `value` preview (`key=` / `value=` attributes).
+  The underlying store write / read still uses the resolved
+  values — DSL semantics unchanged.
+
+So a guard
+
+```yaml
+check_present:
+  switch:
+    - condition: "${incoming.headers['x-auth'] == '[#MY_TOKEN]'}"
+      next: ok
+  next: deny
+```
+
+logs `expr="${incoming.headers['x-auth'] == '[#MY_TOKEN]'}"`
+regardless of what `MY_TOKEN` resolves to. DSL semantics are
+unchanged — the engine evaluates against the substituted value — but
+no registered constant value ever reaches a log sink via the step
+execution trail.
+
+Applies uniformly to every constant (no `secret: true` marker to set).
+Does NOT cover outbound `http.*` request-header values or request-
+side header echoes like `${incoming.headers.authorization}` — use
+`redact_headers` for those. See
+[Constants in DSLs → symbolic step logging](../dsl/constants.md#constants-stay-symbolic-in-dsl-authored-step-logs)
+for the full contract, covered surfaces, and the one JS-identifier
+edge case.
+
 ## What's NOT redacted
 
 - **URL query strings**. `url.full` is logged verbatim after

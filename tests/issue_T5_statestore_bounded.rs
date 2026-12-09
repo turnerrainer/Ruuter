@@ -238,46 +238,21 @@ fn project_stats_returns_none_cap_when_unbounded() {
 // env-var mutation.
 // ────────────────────────────────────────────────────────────────
 
-use std::io;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use tracing_subscriber::fmt::MakeWriter;
+mod common;
+use common::SharedBuf;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 fn subscriber_mutex() -> &'static Mutex<()> {
     static M: OnceLock<Mutex<()>> = OnceLock::new();
     M.get_or_init(|| Mutex::new(()))
 }
 
-#[derive(Clone)]
-struct SharedBuf(Arc<Mutex<Vec<u8>>>);
-
-impl SharedBuf {
-    fn new() -> Self {
-        Self(Arc::new(Mutex::new(Vec::new())))
-    }
-    fn contents(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-    }
-}
-
-impl io::Write for SharedBuf {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> MakeWriter<'a> for SharedBuf {
-    type Writer = SharedBuf;
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
 /// Combined guard: holds the process-wide subscriber mutex AND the
-/// thread-local `DefaultGuard`. Dropping this releases both.
+/// thread-local `DefaultGuard`. Dropping this releases both. T5
+/// keeps its own capture() + CaptureGuard because the subscriber-
+/// mutex serialisation is specific to this file — it deliberately
+/// avoids parallel test threads clobbering each other's subscriber
+/// in a way the common harness doesn't need to pay for.
 struct CaptureGuard {
     _lock: MutexGuard<'static, ()>,
     _dispatcher: tracing::subscriber::DefaultGuard,

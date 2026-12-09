@@ -9,6 +9,196 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **#160 — DSL-authored expressions in step logs no longer render
+  `[#CONST]` / `#{CONST}` references after substitution, so secrets
+  registered as constants never reach a log sink through the step
+  execution trail.** Pre-fix: the parser substituted every `[#NAME]`
+  / `#{NAME}` into the raw YAML blob before parsing, so by the time
+  an executor emitted its per-step INFO line, DSL-authored
+  expressions carried the resolved literal. Concretely: a guard
+  `switch` comparing `incoming.headers['x-auth']` to `'[#MY_TOKEN]'`
+  logged the token value verbatim on every match; `log: "[#MY_TOKEN]"`
+  emitted the resolved value in `msg=`; `return: { k: "[#MY_TOKEN]" }`
+  emitted the resolved value in the `return.body=` preview; a
+  JS parse / eval failure on any switch condition carried the
+  resolved expression through `RuuterError::ScriptEvaluation` to
+  the 500-response path. Any constant whose value was a bearer /
+  API-key token leaked into log aggregation, SIEM ingests, and
+  long-term backup storage at INFO. The leak was engine-level:
+  no DSL-side workaround scales, since `log_step_executions` is
+  the standard operator surface for "why did this guard let the
+  request through."
+
+  Post-fix: the parser preserves pre-substitution raw forms for
+  every leak-sensitive DSL field; executors emit the raw form
+  in step-log attributes.
+
+  - `SwitchCondition.condition` carries an `InterpolatedExpr
+    { raw, resolved }` pair. The step engine evaluates against
+    `resolved` (runtime semantics unchanged — `is_truthy` sees
+    the same JS output); the per-step log's `expr=` field pushes
+    `raw`.
+  - `LogStep.log` holds the author's raw symbolic form (also
+    what the serialiser emits, so `/_/sources` round-trips
+    carry author intent). The resolved form moves to
+    `log_resolved` as a fallback used only when evaluating the
+    raw form through the JS engine fails — the rare case where
+    the DSL author put `[#NAME]` in a JS-identifier position
+    like `${some_func([#NAME])}`. JS treats `[#NAME]` /
+    `#{NAME}` as plain character sequences, so `${runtime}`
+    interpolations still resolve while constants stay symbolic
+    in the emitted `msg=`.
+  - `ReturnStep.return_value` holds the raw form (serialiser
+    output). `return_value_resolved` holds the post-substitution
+    form; the ACTUAL wire response body evaluates the resolved
+    form (DSL semantics preserved), the `return.body=` log
+    preview evaluates the raw form.
+  - `SwitchStepExecutor` sanitises `RuuterError::ScriptEvaluation`
+    messages by replacing any occurrence of the resolved
+    condition with the raw form, so a JS parse / eval error
+    can't leak the resolved value through the 500-response path.
+  - `HttpArgs.url` is swapped to the author's raw template;
+    `url_resolved` holds the post-substitution form. The
+    executor dispatches against the resolved URL (so the
+    request actually connects) and renders the raw template
+    through the JS engine for the step log, so `${runtime}`
+    interpolations still evaluate while `[#CONST]` stays
+    symbolic in `url=`. The transport-failure WARN emitted by
+    the HTTP client strips the full URL from the reqwest error
+    chain (`Error::without_url()`) so a failed callback-URL
+    constant doesn't leak via the error path either.
+  - `StateOp::{Get,Set,Delete}` gain `key_resolved: Option<String>`
+    and (for `Set`) `value_resolved: Option<Value>` side
+    channels. Executor reads `*_resolved` for the store op;
+    the per-step INFO line renders the raw symbolic form in
+    `key=` / `value=`. `state.set` value previews continue to
+    layer `redact_body_fields` on top.
+
+  Approach taken in preference to a "textual redaction at the
+  log sink" variant because symbolic logging has no
+  false-positive class (short tokens, base64-encoded forms,
+  ambient-text collisions all become non-issues), no runtime
+  cost per log line, no new operator-facing config to
+  misconfigure, and no "forgot to mark this one as secret" leak
+  path. The second YAML parse runs once per DSL at boot /
+  hot-reload; it is not on the request path. Fail-soft: if the
+  raw parse itself fails (fringe case where a substituted
+  constant value coincidentally makes YAML parseable where the
+  raw form is not), the overlay is skipped and the DSL loads
+  with pre-fix log output — the engine does not refuse to load.
+
+  Covered surfaces: `switch` condition expressions, `log:` step
+  payloads (scalar / mixed `${runtime}` + `[#CONST]` / mapping
+  form), `return:` step body previews, the switch JS error
+  path, `call: http.*` URLs (plus the HTTP transport-failure
+  WARN), and `state.*` key + `state.set` value previews. NOT
+  covered — treated as DSL-author responsibility or mitigated
+  by the existing redact machinery: outbound `http.*` request
+  body / headers / query (DEBUG-only, masked by
+  `logging.redact_headers` + `redact_body_fields`), request-side
+  header echoes like `${incoming.headers.authorization}` (not a
+  constant, no symbolic form to show — use `redact_headers`),
+  values bound into context via `assign:` and later echoed
+  through `log:` (no engine-level taint propagation), and
+  `template:` step guard-response body previews (the body is
+  the callee's wire response, a runtime value with no DSL
+  symbol to swap in — `redact_body_fields` is the mitigation).
+
+  The symbolic form applies uniformly to every registered
+  constant — the fix does not require (or expose) a `secret: true`
+  marker, so existing `constants.ini` files round-trip without
+  edits. Classified as a behaviour-change fix: step log `expr=`
+  / `msg=` / `return.body=` / `url=` / `key=` / `value=` field
+  values change for any DSL-authored expression that references
+  a constant; the HTTP transport-failure WARN drops the full
+  URL from its `http.error.message` attribute.
+
+  Rust public-API (additive except for one field-type change):
+  - New public type `crate::dsl::interpolate::InterpolatedExpr`.
+  - `crate::steps::Condition.condition` changes from `String`
+    to `InterpolatedExpr`.
+  - `crate::steps::LogStep` gains `log_resolved: Option<Value>`
+    (`#[serde(skip)]`).
+  - `crate::steps::ReturnStep` gains `return_value_resolved:
+    Option<Value>` (`#[serde(skip)]`).
+  - `crate::steps::HttpArgs` gains `url_resolved: Option<String>`
+    (`#[serde(skip, default)]`).
+  - `crate::steps::StateOp::Get` / `Delete` gain
+    `key_resolved: Option<String>`; `StateOp::Set` gains both
+    `key_resolved` and `value_resolved: Option<Value>` (all
+    `#[serde(skip, default)]`).
+
+  Migration for direct struct constructors:
+  - `Condition { condition, next }` — build the `condition` field
+    with `InterpolatedExpr::from_literal(s)` or
+    `InterpolatedExpr::new(raw, resolved)`.
+  - `LogStep { log, next, base }` → add `log_resolved: None`.
+  - `ReturnStep { return_value, ... }` → add
+    `return_value_resolved: None`.
+  - `HttpArgs { url, body, ... }` → add `url_resolved: None`.
+  - `StateOp::Get { key, into }` → add `key_resolved: None`.
+    `StateOp::Set { key, value }` → add `key_resolved: None,
+    value_resolved: None`. `StateOp::Delete { key }` → add
+    `key_resolved: None`.
+
+  For readers:
+  - Switch condition eval → `condition.condition.resolved`;
+    log → `condition.condition.raw`.
+  - Log message eval path is internal; direct readers should
+    prefer `log` with a fallback to `log_resolved`.
+  - Return wire value →
+    `return_value_resolved.as_ref().unwrap_or(&return_value)`;
+    return log preview → `return_value`.
+  - HTTP URL dispatch →
+    `url_resolved.as_deref().unwrap_or(url.as_str())`; HTTP log
+    → the raw `url` template evaluated through JS (the JS
+    engine treats `[#NAME]` as a plain character sequence, so
+    `${runtime}` interpolations resolve while constants stay
+    symbolic).
+  - State key eval →
+    `key_resolved.as_deref().unwrap_or(key.as_str())`; state
+    value eval → `value_resolved.as_ref().unwrap_or(value)`;
+    log emits the raw symbolic form of both.
+
+  Regression pin: `tests/issue_160_secret_masking_in_step_logs.rs`.
+  Twenty-one scenarios covering:
+    1. switch — `[#NAME]` bracket syntax
+    2. switch — `#{NAME}` brace syntax
+    3. switch — multiple constants in one expression
+    4. switch — no-match branch emits no `expr=`
+    5. switch — mixed runtime + constant expression
+    6. switch — semantic parity (comparison fires against
+       resolved value)
+    7. switch — 10-input / 20-run invariant: no secret value
+       ever appears in captured log output
+    8. log — scalar `log: "[#CONST]"`
+    9. log — mixed `${runtime}` + `[#CONST]`
+    10. log — mapping-form payload with constant leaf
+    11. return — body preview carries symbolic form; wire body
+       still carries resolved form
+    12. switch JS error path — error message sanitised
+    13. YAML — block-scalar condition (`condition: |-`)
+    14. YAML — flow-style switch
+       (`switch: [{condition: ...}]`)
+    15. Serialise → re-parse round-trip preserves symbolic form
+    16. Hot-reload path (`parse_file` on disk) populates raw
+       overlay
+    17. `http.*` — constant-bearing URL logs symbolically in
+        `url=`
+    18. `http.*` — mixed `[#CONST]/${runtime}` URL evaluates
+        the runtime half and keeps the constant symbolic
+    19. `state.set` — value preview preserves `[#CONST]`
+        symbolically; store receives the resolved value
+    20. `state.set` — key preview preserves `[#CONST]`
+        symbolically
+    21. `state.get` / `state.delete` — constant-bearing keys
+        preserve symbolically across both ops
+
+  ```diff
+  -pub struct Condition { pub condition: String,           pub next: String }
+  +pub struct Condition { pub condition: InterpolatedExpr, pub next: String }
+  ```
+
 - **CI — `audit` + `deny` jobs restored to green after two new
   `serde_json` RUSTSEC advisories.** Red on the 2026-12-07 scheduled
   `security` run. No wire-level or runtime behaviour change;
@@ -3666,69 +3856,4 @@ framework's async `.await` boundaries:
 - Deprecated `opentelemetry_sdk::trace::Config` API replaced with
   `TracerProvider::builder().with_resource(...)`.
 
-### Fixed
-- Dockerfile healthcheck: `curl` now installed in the runtime stage
-  (container was `unhealthy` since 0.3.0 despite `/health` returning 200).
-- `VERSION` file bumped to match Cargo.toml (was stuck at 0.3.2).
-
-### Removed
-- Dead `src/guards/mod.rs` stub that always returned `Ok(true)`; real
-  guard enforcement lives in `router::applicable_guards`.
-- `cronmanager-jobs/` under project directories is no longer loaded as
-  an HTTP method — added to reserved subdirs alongside `triggers/` and
-  `sources/`. Files there are companion CronManager configs, not routes.
-
-## [0.3.2] - 2025-11-03
-
-### Added
-- Template step samples demonstrating reusable DSLs
-  - user-profile.yml - reusable user fetching template
-  - create-entity.yml - entity creation with metadata
-  - call-template.yml - example of calling templates
-  - call-create-template.yml - template with validation
-- Guard samples for authentication/authorization
-  - protected.guard.yml - Bearer token authentication
-  - admin.guard.yml - Role-based access control
-  - protected/data.yml - protected endpoint example
-  - admin/delete-user.yml - admin-only endpoint
-  - guards-demo.yml - guard explanation and usage
-- Updated samples README with:
-  - Template syntax and examples
-  - Guard documentation and hierarchical structure
-  - Guard file naming conventions
-  - Usage examples with curl commands
-
-### Documentation
-- Added comprehensive template documentation
-- Added guard system explanation
-- Included hierarchical guard examples
-- Updated quick reference with template and guard syntax
-
-## [0.3.1] - 2025-11-03
-
-### Added
-- Comprehensive DSL sample library (20+ samples)
-- Basic, variables, HTTP, conditionals, JavaScript, and advanced samples
-- DSL/samples/README.md with complete documentation
-
-## [0.3.0-docker-support] - 2025-11-03
-
-### Added
-- Docker support with multi-stage builds
-- docker-compose.yml for easy deployment
-
-## [0.2.0-functional-core] - 2025-11-03
-
-### Added
-- Complete DSL parser with YAML support
-- File-based routing system
-- JavaScript engine integration
-- All core step types
-
-## [0.1.0-rust-foundation] - 2025-11-03
-
-### Added
-- Initial project structure
-- Dependency configuration
-- Documentation
-- Git workflow
+##

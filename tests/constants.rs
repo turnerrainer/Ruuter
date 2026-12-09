@@ -87,7 +87,6 @@ respond:
     let loader = DslLoader::new(cfg, constants);
     let loaded = loader.load_everything().expect("load");
 
-    // Round-trip: the substituted URL should appear in the parsed DSL.
     let dsl = loaded
         .http
         .get("svc")
@@ -95,16 +94,21 @@ respond:
         .and_then(|d| d.get("GET/hello"))
         .expect("dsl present");
 
-    // The return step should contain the substituted URL literal.
+    // Post-#160: serialised return-step keeps the author's RAW form —
+    // `/_/sources` carries author intent, not the resolved value. The
+    // resolved form lives in `return_value_resolved`, `#[serde(skip)]`.
+    // Wire-level substitution semantics are covered by the step engine
+    // path (see tests/issue_160_secret_masking_in_step_logs.rs).
     let json = serde_json::to_string(&dsl.steps).unwrap();
     assert!(
-        json.contains("https://api.example.com/ping"),
-        "substituted URL missing from parsed DSL. Got: {}",
+        json.contains("[#DOMAIN_URL]/ping"),
+        "raw form missing from serialised DSL. Got: {}",
         json
     );
     assert!(
-        !json.contains("[#DOMAIN_URL]"),
-        "unsubstituted marker still present"
+        !json.contains("https://api.example.com/ping"),
+        "resolved value leaked into serialised DSL: {}",
+        json
     );
 }
 
@@ -189,15 +193,19 @@ respond:
         .and_then(|d| d.get("GET/hello"))
         .expect("dsl present");
 
+    // Post-#160: serialised return-step keeps the author's raw `#{…}`
+    // form. See `dsl_parser_substitutes_constants_at_parse_time` for the
+    // full rationale.
     let json = serde_json::to_string(&dsl.steps).unwrap();
     assert!(
-        json.contains("https://api.example.com/ping"),
-        "substituted URL missing from parsed DSL. Got: {}",
+        json.contains("#{DOMAIN_URL}/ping"),
+        "raw brace form missing from serialised DSL. Got: {}",
         json
     );
     assert!(
-        !json.contains("#{DOMAIN_URL}"),
-        "unsubstituted brace marker still present"
+        !json.contains("https://api.example.com/ping"),
+        "resolved value leaked into serialised DSL: {}",
+        json
     );
 }
 
@@ -228,11 +236,24 @@ respond:
         .and_then(|m| m.get("GET"))
         .and_then(|d| d.get("GET/hello"))
         .expect("dsl present");
+    // Post-#160: both markers survive serialisation as raw forms (one
+    // DSL mixes both syntaxes, both substitute identically at runtime).
     let json = serde_json::to_string(&dsl.steps).unwrap();
-    assert!(json.contains("https://ex.com/a"), "legacy form missing");
-    assert!(json.contains("https://ex.com/b"), "brace form missing");
-    assert!(!json.contains("[#DOMAIN_URL]"));
-    assert!(!json.contains("#{DOMAIN_URL}"));
+    assert!(
+        json.contains("[#DOMAIN_URL]/a"),
+        "raw legacy form missing: {}",
+        json
+    );
+    assert!(
+        json.contains("#{DOMAIN_URL}/b"),
+        "raw brace form missing: {}",
+        json
+    );
+    assert!(
+        !json.contains("https://ex.com/a") && !json.contains("https://ex.com/b"),
+        "resolved value leaked into serialised DSL: {}",
+        json
+    );
 }
 
 /// WebSocket source configs also accept `#{KEY}` (task 067 parity).

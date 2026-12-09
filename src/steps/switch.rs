@@ -1,7 +1,7 @@
 use crate::context::ExecutionContext;
 use crate::scripting::ScriptEngine;
 use crate::steps::{StepExecutor, StepLogExtras, StepResult, SwitchStep};
-use crate::Result;
+use crate::{Result, RuuterError};
 use serde_json::Value;
 
 pub struct SwitchStepExecutor {
@@ -15,6 +15,30 @@ impl SwitchStepExecutor {
             step,
             script_engine: ScriptEngine::new(),
         }
+    }
+}
+
+/// Issue #160 — when the JS engine fails on a switch condition, Boa's
+/// error message often embeds a fragment of the input (the whole
+/// script on a retry-cap overflow, or an identifier on a parse
+/// error). Any `[#CONST]` in the condition has been substituted by
+/// the parser, so the error text can carry the resolved value.
+///
+/// Sanitise before the error propagates: replace any occurrence of
+/// `resolved` in the error message with `raw`. Only runs on the
+/// error path (switch conditions evaluating successfully never hit
+/// this), so the textual replace has no steady-state cost. When
+/// `resolved == raw` (no constants in the condition) the replace is
+/// a no-op.
+fn sanitize_script_error(e: RuuterError, resolved: &str, raw: &str) -> RuuterError {
+    if resolved == raw {
+        return e;
+    }
+    match e {
+        RuuterError::ScriptEvaluation(msg) => {
+            RuuterError::ScriptEvaluation(msg.replace(resolved, raw))
+        }
+        other => other,
     }
 }
 
@@ -50,21 +74,38 @@ impl StepExecutor for SwitchStepExecutor {
         for (idx, condition) in self.step.switch.iter().enumerate() {
             let result = self
                 .script_engine
-                .evaluate(&Value::String(condition.condition.clone()), context)?;
+                .evaluate(
+                    &Value::String(condition.condition.resolved.clone()),
+                    context,
+                )
+                .map_err(|e| {
+                    sanitize_script_error(
+                        e,
+                        &condition.condition.resolved,
+                        &condition.condition.raw,
+                    )
+                })?;
 
             if is_truthy(&result) {
                 // Issue #37 — surface which condition matched so
                 // the engine's "Executed" INFO line explains WHY
                 // the DSL jumped where it did. `condition` is the
                 // 0-indexed slot the DSL's `switch:` list is
-                // keyed by; `expr` is the raw JS expression at
-                // that slot — together they let a reader locate
+                // keyed by; `expr` is the DSL-authored expression
+                // at that slot — together they let a reader locate
                 // the branch in the DSL file without opening it.
+                //
+                // Issue #160 — push the pre-substitution `raw` form,
+                // not the substituted `resolved` form. Constants
+                // (including secrets) registered in `constants.ini`
+                // stay as `[#NAME]` / `#{NAME}` markers in the log.
+                // The engine's evaluation above still uses `resolved`,
+                // so DSL semantics are unchanged.
                 return Ok(StepResult {
                     next_step: Some(condition.next.clone()),
                     log_extras: StepLogExtras::new()
                         .push("condition", idx as u64)
-                        .push("expr", condition.condition.clone()),
+                        .push("expr", condition.condition.raw.clone()),
                     ..StepResult::new()
                 });
             }

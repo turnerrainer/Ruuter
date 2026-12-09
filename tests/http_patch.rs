@@ -21,6 +21,7 @@ async fn run_patch(url: String, timeout_ms: Option<u64>) -> Result<serde_json::V
             call: "http.patch".into(),
             args: HttpArgs {
                 url,
+                url_resolved: None,
                 body: Some(json!({"note": "ratchet"})),
                 query: None,
                 headers: None,

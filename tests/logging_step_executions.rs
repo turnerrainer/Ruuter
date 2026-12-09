@@ -13,6 +13,9 @@
 
 #![allow(clippy::field_reassign_with_default)]
 
+mod common;
+
+use common::{capture, SharedBuf};
 use ruuter_on_rust::config::AppConfig;
 use ruuter_on_rust::dsl::loader::DslLoader;
 use ruuter_on_rust::http_client::HttpClient;
@@ -21,42 +24,6 @@ use ruuter_on_rust::state::StateStore;
 use ruuter_on_rust::steps::engine::StepEngine;
 use ruuter_on_rust::ws::WsRegistry;
 use std::collections::HashMap;
-use std::io;
-use std::sync::{Arc, Mutex};
-use tracing_subscriber::fmt::MakeWriter;
-
-/// `MakeWriter` that appends every write into a shared `Vec<u8>` so
-/// the test can inspect the captured tracing output. Cheap enough
-/// for one-shot per-test capture; each test builds its own instance
-/// so cross-test bleed via a shared subscriber is impossible.
-#[derive(Clone)]
-struct SharedBuf(Arc<Mutex<Vec<u8>>>);
-
-impl SharedBuf {
-    fn new() -> Self {
-        Self(Arc::new(Mutex::new(Vec::new())))
-    }
-    fn contents(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
-    }
-}
-
-impl io::Write for SharedBuf {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> MakeWriter<'a> for SharedBuf {
-    type Writer = SharedBuf;
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
 
 fn build_router(project: &str, method: &str, path: &str, body: &str) -> DslRouter {
     build_router_with_cfg(project, method, path, body, |_| {})
@@ -112,26 +79,10 @@ fn uniq() -> String {
     )
 }
 
-/// Install `buf` as the tracing sink for the current thread and
-/// return a scoped guard. Callers keep the guard alive for the
-/// duration of the test body — dropping it restores the previous
-/// subscriber so parallel test threads don't inherit ours.
-fn capture(buf: SharedBuf) -> tracing::subscriber::DefaultGuard {
-    use tracing_subscriber::{fmt, EnvFilter};
-    let subscriber = fmt()
-        .with_writer(buf)
-        .with_max_level(tracing::Level::INFO)
-        .with_env_filter(EnvFilter::new("info"))
-        .with_ansi(false)
-        .without_time()
-        .finish();
-    tracing::subscriber::set_default(subscriber)
-}
-
 #[tokio::test(flavor = "current_thread")]
 async fn assign_return_dsl_emits_executed_lines_and_bracket() {
     let buf = SharedBuf::new();
-    let _guard = capture(buf.clone());
+    let _guard = capture(buf.clone(), tracing::Level::INFO);
     let dsl = r#"
 prep:
   assign:
@@ -201,7 +152,7 @@ reply:
 #[tokio::test(flavor = "current_thread")]
 async fn switch_step_reports_matched_branch_in_attrs() {
     let buf = SharedBuf::new();
-    let _guard = capture(buf.clone());
+    let _guard = capture(buf.clone(), tracing::Level::INFO);
     let dsl = r#"
 route:
   switch:
@@ -267,7 +218,7 @@ async fn switch_no_match_reports_condition_no_match() {
     // readers who don't know JS); the current shape settled after
     // #54.
     let buf = SharedBuf::new();
-    let _guard = capture(buf.clone());
+    let _guard = capture(buf.clone(), tracing::Level::INFO);
     let dsl = r#"
 route:
   switch:
@@ -323,7 +274,7 @@ reply_default:
 #[tokio::test(flavor = "current_thread")]
 async fn state_step_reports_op_and_key_in_attrs() {
     let buf = SharedBuf::new();
-    let _guard = capture(buf.clone());
+    let _guard = capture(buf.clone(), tracing::Level::INFO);
     let dsl = r#"
 put:
   state:
@@ -375,7 +326,7 @@ async fn disabling_log_step_executions_silences_per_step_lines_only() {
     // per-step trail. Regression watch for a future refactor that
     // collapses both under one gate.
     let buf = SharedBuf::new();
-    let _guard = capture(buf.clone());
+    let _guard = capture(buf.clone(), tracing::Level::INFO);
     let dsl = r#"
 prep:
   assign: { who: "world" }
@@ -418,7 +369,7 @@ reply:
 #[tokio::test(flavor = "current_thread")]
 async fn disabling_log_dsl_runs_silences_brackets_only() {
     let buf = SharedBuf::new();
-    let _guard = capture(buf.clone());
+    let _guard = capture(buf.clone(), tracing::Level::INFO);
     let dsl = r#"
 prep:
   assign: { who: "world" }
@@ -461,7 +412,7 @@ reply:
 #[tokio::test(flavor = "current_thread")]
 async fn log_step_message_appears_in_attrs() {
     let buf = SharedBuf::new();
-    let _guard = capture(buf.clone());
+    let _guard = capture(buf.clone(), tracing::Level::INFO);
     let dsl = r#"
 say:
   log: "beacon-abc123"
@@ -500,7 +451,7 @@ reply:
 #[tokio::test(flavor = "current_thread")]
 async fn log_step_accepts_map_form() {
     let buf = SharedBuf::new();
-    let _guard = capture(buf.clone());
+    let _guard = capture(buf.clone(), tracing::Level::INFO);
     let dsl = r#"
 prep:
   assign:

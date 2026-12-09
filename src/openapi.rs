@@ -511,6 +511,7 @@ mod tests {
             "reply".into(),
             DslStep::Return(ReturnStep {
                 return_value: json!("ok"),
+                return_value_resolved: None,
                 status: status.map(|s| json!(s)),
                 headers: None,
                 wrapper: None,

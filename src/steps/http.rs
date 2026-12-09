@@ -47,9 +47,34 @@ impl StepExecutor for HttpStepExecutor {
     async fn execute(&self, context: &ExecutionContext) -> Result<StepResult> {
         let method = self.parse_method()?;
 
+        // Issue #160 — dispatch against the post-substitution URL
+        // (`url_resolved` if the parser overlay saw a `[#CONST]` /
+        // `#{CONST}` reference, else the raw `url` is already the
+        // resolved form). For the per-step INFO log we render a
+        // symbolic variant that keeps `[#CONST]` intact but still
+        // evaluates `${runtime}` interpolations, so operators see
+        // which template fired without leaking the constant value.
+        let dispatch_url_src = self
+            .step
+            .args
+            .url_resolved
+            .as_deref()
+            .unwrap_or(self.step.args.url.as_str());
         let url = self
             .script_engine
-            .evaluate(&Value::String(self.step.args.url.clone()), context)?;
+            .evaluate(&Value::String(dispatch_url_src.to_string()), context)?;
+        // JS template-literal evaluation treats `[#NAME]` / `#{NAME}`
+        // as plain character sequences, so `${...}` interpolates while
+        // the constant markers stay symbolic.
+        let log_url = self
+            .script_engine
+            .evaluate(&Value::String(self.step.args.url.clone()), context)
+            .map(|v| {
+                v.as_str()
+                    .map(String::from)
+                    .unwrap_or_else(|| v.to_string())
+            })
+            .unwrap_or_else(|_| self.step.args.url.clone());
 
         let body = if let Some(b) = &self.step.args.body {
             Some(self.script_engine.evaluate(b, context)?)
@@ -200,13 +225,13 @@ impl StepExecutor for HttpStepExecutor {
             if let Some(err_step) = &self.step.error {
                 return Ok(StepResult {
                     next_step: Some(err_step.clone()),
-                    log_extras: http_extras(&method, &url_str, 0, true),
+                    log_extras: http_extras(&method, &log_url, 0, true),
                     ..StepResult::new()
                 });
             }
             return Ok(StepResult {
                 next_step: self.step.next.clone(),
-                log_extras: http_extras(&method, &url_str, 0, false),
+                log_extras: http_extras(&method, &log_url, 0, false),
                 ..StepResult::new()
             });
         }
@@ -228,7 +253,7 @@ impl StepExecutor for HttpStepExecutor {
                 // the outbound-http DEBUG line, which may be off.
                 return Ok(StepResult {
                     next_step: Some(err_step.clone()),
-                    log_extras: http_extras(&method, &url_str, response.status, true),
+                    log_extras: http_extras(&method, &log_url, response.status, true),
                     ..StepResult::new()
                 });
             }
@@ -270,7 +295,7 @@ impl StepExecutor for HttpStepExecutor {
 
         Ok(StepResult {
             next_step: self.step.next.clone(),
-            log_extras: http_extras(&method, &url_str, response.status, false),
+            log_extras: http_extras(&method, &log_url, response.status, false),
             ..StepResult::new()
         })
     }

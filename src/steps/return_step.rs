@@ -47,9 +47,21 @@ impl ReturnStepExecutor {
 
 impl StepExecutor for ReturnStepExecutor {
     async fn execute(&self, context: &ExecutionContext) -> Result<StepResult> {
-        let return_value = self
-            .script_engine
-            .evaluate(&self.step.return_value, context)?;
+        // Issue #160 — after the parser's raw overlay, `return_value`
+        // carries the author's symbolic form; `return_value_resolved`
+        // carries the post-substitution form intended for JS eval.
+        // Use resolved for the ACTUAL wire response (so the DSL
+        // author's intent — return the substituted token — is
+        // preserved) and fall back to `return_value` when the raw
+        // and resolved forms coincide (no constants substituted) or
+        // when the step was constructed in-memory (never went
+        // through the parser).
+        let wire_source = self
+            .step
+            .return_value_resolved
+            .as_ref()
+            .unwrap_or(&self.step.return_value);
+        let return_value = self.script_engine.evaluate(wire_source, context)?;
 
         // status: literal u16 or script expression that resolves to a number
         let status = if let Some(s) = &self.step.status {
@@ -156,7 +168,24 @@ impl StepExecutor for ReturnStepExecutor {
         // response body or another log line. Skipped when the value
         // is null so we don't get `return.body=null` noise on
         // control-flow-only returns.
-        if let Some(preview) = preview_body_for_log(Some(&return_value), &self.logging) {
+        //
+        // Issue #160 — the preview uses `self.step.return_value`
+        // (the raw symbolic form after the parser's overlay). JS
+        // evaluates it: `${runtime}` interpolations resolve against
+        // the request context, but `[#NAME]` stays verbatim. Falls
+        // back to the already-evaluated wire value when raw eval
+        // fails (rare — see log.rs for the symmetric reasoning).
+        // The `redact_body_fields` pass still runs over the result,
+        // so a field named `password` / `token` / etc. stays masked
+        // on top of the symbolic-logging layer.
+        let preview_value = match self
+            .script_engine
+            .evaluate(&self.step.return_value, context)
+        {
+            Ok(v) => v,
+            Err(_) => return_value.clone(),
+        };
+        if let Some(preview) = preview_body_for_log(Some(&preview_value), &self.logging) {
             extras = extras.push_preformatted("body", preview);
         }
         Ok(StepResult {
