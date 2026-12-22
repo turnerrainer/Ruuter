@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   OTLP/gRPC endpoint is now rejected when the exporter is built (local logging
   fallback) instead of failing on first export. `tower` now enables its
   `util` feature explicitly (previously enabled only through tonic 0.12).
+- **RUSTSEC-2026-0709 — `rquickjs` bumped 0.7 to 0.15 (`rquickjs-sys` 0.7.0
+  vendored a quickjs-ng snapshot with known use-after-free bugs).** Only
+  exercised by the optional `scripting-quickjs` backend. No DSL-author facing
+  change: full 930-test QuickJS suite and 107-scenario `dsl-test` corpus pass
+  byte-identically on 0.15 (same counts as 0.7).
 
 ## [0.14.0-rc] - 2026-12-09
 
