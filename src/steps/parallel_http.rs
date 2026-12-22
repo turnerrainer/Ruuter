@@ -154,10 +154,12 @@ impl StepExecutor for ParallelHttpStepExecutor {
 
             // Auto-forward traceparent unless the DSL already set one
             // per-peer. Mirrors the http step at src/steps/http.rs:83–90.
-            if !headers
+            // With OTLP export on, the task replaces it with its CLIENT
+            // span's context once the span exists (`auto_traceparent`).
+            let auto_traceparent = !headers
                 .keys()
-                .any(|k| k.eq_ignore_ascii_case("traceparent"))
-            {
+                .any(|k| k.eq_ignore_ascii_case("traceparent"));
+            if auto_traceparent {
                 if let Some(tp) = &traceparent {
                     headers.insert("traceparent".to_string(), Value::String(tp.clone()));
                 }
@@ -169,6 +171,7 @@ impl StepExecutor for ParallelHttpStepExecutor {
                 body: req_body,
                 query: query.unwrap_or_default(),
                 headers,
+                auto_traceparent,
             });
         }
 
@@ -182,11 +185,12 @@ impl StepExecutor for ParallelHttpStepExecutor {
 
         let mut tasks: JoinSet<(usize, Value, std::result::Result<HttpResponseVal, String>)> =
             JoinSet::new();
-        for (idx, args) in resolved_args.into_iter().enumerate() {
+        for (idx, mut args) in resolved_args.into_iter().enumerate() {
             let semaphore = semaphore.clone();
             let http_client = http_client.clone();
             let method = method.clone();
             let content_type = content_type.clone();
+            let parent_traceparent = traceparent.clone();
             tasks.spawn(async move {
                 // Permit acquired INSIDE the task so the join order
                 // reflects completion order, not spawn order.
@@ -196,6 +200,23 @@ impl StepExecutor for ParallelHttpStepExecutor {
                         return (idx, args.peer, Err(format!("semaphore closed: {}", e)));
                     }
                 };
+                // OTel CLIENT span per peer, started after the permit so
+                // its duration is the call and not the queueing. Named
+                // after the destination: `parallel_http` URLs are not
+                // kept in symbolic form, so a substituted `[#CONST]`
+                // value must not end up in `url.template`.
+                let client_span = crate::observability::http_client_span(
+                    method.as_str(),
+                    &args.url,
+                    None,
+                    parent_traceparent.as_deref(),
+                );
+                if args.auto_traceparent {
+                    if let Some(tp) = crate::observability::traceparent_of(&client_span) {
+                        args.headers
+                            .insert("traceparent".to_string(), Value::String(tp));
+                    }
+                }
                 let response = http_client
                     .request_with_ct(
                         method,
@@ -215,6 +236,19 @@ impl StepExecutor for ParallelHttpStepExecutor {
                         content_type.as_deref(),
                     )
                     .await;
+                match &response {
+                    Ok(resp) => crate::observability::record_http_client_result(
+                        &client_span,
+                        resp.status,
+                        resp.error.as_deref(),
+                    ),
+                    Err(_) => crate::observability::record_http_client_result(
+                        &client_span,
+                        0,
+                        Some("request"),
+                    ),
+                }
+                drop(client_span);
                 match response {
                     Ok(resp) => (idx, args.peer, Ok(HttpResponseVal::from(resp))),
                     Err(e) => (idx, args.peer, Err(e.to_string())),
@@ -274,6 +308,8 @@ struct ResolvedPeerArgs {
     body: Option<Value>,
     query: HashMap<String, Value>,
     headers: HashMap<String, Value>,
+    /// The DSL did not set `traceparent`; the executor forwards one.
+    auto_traceparent: bool,
 }
 
 /// Serialisable projection of `HttpResponse` used for the structured
