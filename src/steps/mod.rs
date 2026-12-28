@@ -18,6 +18,7 @@ pub mod single_flight;
 pub mod state;
 pub mod switch;
 pub mod template;
+pub mod url_interp;
 pub mod ws_send;
 pub mod ws_tag;
 

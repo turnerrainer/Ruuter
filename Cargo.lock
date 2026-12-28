@@ -2417,6 +2417,7 @@ dependencies = [
  "opentelemetry-http",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "percent-encoding",
  "rand 0.8.6",
  "regex",
  "reqwest",

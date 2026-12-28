@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Security
+- **h2ck.me T-33 — URL-template path-traversal fix.** `${…}` inside an
+  `http.*` or `parallel_http` step's `args.url` is no longer substituted
+  as a raw text splice. The new URL-aware interpolator
+  (`src/steps/url_interp.rs`) walks the template left-to-right, tracks
+  URL region (path / query / fragment), and percent-encodes each
+  substituted value with an encoding set tuned to that region.
+  Pre-fix, a template `https://api/users/${incoming.params.id}` with
+  attacker input `id=../../../admin` (or any of the `%2e%2e`, `\`,
+  `?injected=…`, `#frag` variants) ended up on the wire as
+  `https://api/admin` because `url::Url::parse` normalises dot-segments
+  after percent-decoding and after `\` → `/` canonicalisation for
+  special schemes — escaping the author-intended `/users/` prefix and
+  (for the `?` variant) silently clobbering the author's `args.query`.
+  Post-fix, the substituted bytes are encoded so the parser sees
+  exactly one path segment where the operator wrote one. Regression
+  pins: `tests/security_h2ck_t33_url_interp.rs` (9 integration tests
+  covering V1..V7 variants + boundary + parallel_http parity) plus 12
+  unit tests in `src/steps/url_interp.rs`.
 
 ### Security
 

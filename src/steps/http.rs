@@ -54,27 +54,35 @@ impl StepExecutor for HttpStepExecutor {
         // symbolic variant that keeps `[#CONST]` intact but still
         // evaluates `${runtime}` interpolations, so operators see
         // which template fired without leaking the constant value.
+        //
+        // h2ck.me T-33 — both variants route through
+        // `interpolate_url_template_value`, which does region-aware
+        // percent-encoding of `${…}` substitutions so an attacker-
+        // controlled value cannot form `..` segments / smuggle `?` /
+        // truncate on `#`. Literal portions of the template (including
+        // the `[#CONST]` markers preserved by the raw `url` path) are
+        // passed through verbatim. See `src/steps/url_interp.rs` for
+        // the encode-set rationale.
         let dispatch_url_src = self
             .step
             .args
             .url_resolved
             .as_deref()
             .unwrap_or(self.step.args.url.as_str());
-        let url = self
-            .script_engine
-            .evaluate(&Value::String(dispatch_url_src.to_string()), context)?;
+        let url = crate::steps::url_interp::interpolate_url_template_value(
+            dispatch_url_src,
+            &self.script_engine,
+            context,
+        )?;
         // JS template-literal evaluation treats `[#NAME]` / `#{NAME}`
         // as plain character sequences, so `${...}` interpolates while
         // the constant markers stay symbolic.
-        let log_url = self
-            .script_engine
-            .evaluate(&Value::String(self.step.args.url.clone()), context)
-            .map(|v| {
-                v.as_str()
-                    .map(String::from)
-                    .unwrap_or_else(|| v.to_string())
-            })
-            .unwrap_or_else(|_| self.step.args.url.clone());
+        let log_url = crate::steps::url_interp::interpolate_url_template(
+            &self.step.args.url,
+            &self.script_engine,
+            context,
+        )
+        .unwrap_or_else(|_| self.step.args.url.clone());
 
         let body = if let Some(b) = &self.step.args.body {
             Some(self.script_engine.evaluate(b, context)?)
