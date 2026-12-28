@@ -433,6 +433,63 @@ impl HttpClient {
         Ok(SsrfResolution::NoPinning)
     }
 
+    /// h2ck.me T-34 — allowlist gate for the two transports that
+    /// short-circuit around the main `check_ssrf` path: the explicit
+    /// `unix://` scheme and the `host_alias_map` host-rewrite. Both
+    /// end up at a UDS without going through the operator's
+    /// `allowed_urls` list, which is the single source of truth for
+    /// "what outbound reach is permitted". Pre-fix, an attacker who
+    /// could control the URL string (via a DSL whose `url:` field was
+    /// a bare `${…}`) could reach any socket on disk regardless of
+    /// the allowlist.
+    ///
+    /// **Policy**: if the operator has not configured any
+    /// `allowed_url_prefixes` entries, this is a no-op (back-compat).
+    /// Once they HAVE set entries, every outbound URL — regardless of
+    /// scheme — must match at least one. For `unix://` URLs the
+    /// allowlist entry is a literal prefix match on the URL string
+    /// (e.g. an operator who wants to permit a specific UDS writes
+    /// `allowed_urls: ["unix:///run/resql.sock"]` — `unix://` URLs
+    /// going elsewhere are rejected). `http://`/`https://` URLs are
+    /// matched via the structured `allow_entry_matches` logic the
+    /// main `check_ssrf` path uses so a path-scoped alias entry
+    /// (e.g. `http://trusted-alias/v1/`) keeps working.
+    fn enforce_allowlist_for_non_http(&self, url: &str) -> Result<()> {
+        if self.allowed_url_prefixes.is_empty() {
+            return Ok(());
+        }
+        // For a parseable http / https URL, delegate to the same
+        // allow_entry_matches logic check_ssrf uses so alias URLs
+        // are matched structurally. For unix:// (and anything else
+        // url::Url::parse can handle), fall back to a literal prefix
+        // match — the one type-safe primitive available for a URL
+        // shape without an origin.
+        if let Ok(parsed) = url::Url::parse(url) {
+            if let Some(req_origin) = url_origin(&parsed) {
+                let ok = self
+                    .allowed_url_prefixes
+                    .iter()
+                    .any(|entry| allow_entry_matches(entry, &req_origin, &parsed));
+                if !ok {
+                    return Err(RuuterError::HttpRequest(format!(
+                        "url not in internal_requests.allowed_urls: {}",
+                        url
+                    )));
+                }
+                return Ok(());
+            }
+        }
+        for entry in &self.allowed_url_prefixes {
+            if url.starts_with(entry) {
+                return Ok(());
+            }
+        }
+        Err(RuuterError::HttpRequest(format!(
+            "url not in internal_requests.allowed_urls: {}",
+            url
+        )))
+    }
+
     /// h2ck.me v1 T-3 — pick the reqwest client to use for this
     /// request. When `check_ssrf` returned `Pinned`, build a fresh
     /// per-request client with every resolved address wired via
@@ -559,12 +616,32 @@ impl HttpClient {
                     .await;
             }
         }
+        // h2ck.me T-34 — pre-fix, both UDS short-circuits ran BEFORE
+        // `check_ssrf`, so an attacker-controlled URL (e.g. a DSL
+        // `url: "${incoming.body.target}"` pattern) could submit
+        // `unix:///var/run/sensitive.sock` and bypass the operator's
+        // `allowed_urls` allowlist entirely. Same gap for a
+        // `http://<alias>` URL that matches an entry in
+        // `host_alias_map` — the alias routed to a UDS without ever
+        // consulting `allowed_urls`.
+        //
+        // Fix: when an operator HAS set `allowed_url_prefixes`, every
+        // outbound URL — including `unix://` and alias-rewritten URLs
+        // — must match one of the entries. Backward-compat: an
+        // operator with no allowlist (empty `allowed_url_prefixes`)
+        // keeps the old permissive behaviour for the UDS paths. The
+        // `allowed_urls` entry shape for `unix://` is a literal
+        // prefix match on the URL string (e.g.
+        // `unix:///run/resql.sock`); that mirrors how operators
+        // already write `http://host/path/` entries.
         if url.starts_with("unix://") {
+            self.enforce_allowlist_for_non_http(url)?;
             return self
                 .uds_request_from_unix_url(url, method, body, query, headers, timeout)
                 .await;
         }
         if let Some(sock_path) = self.host_alias_lookup(url) {
+            self.enforce_allowlist_for_non_http(url)?;
             return self
                 .uds_request_from_alias(&sock_path, url, method, body, query, headers, timeout)
                 .await;

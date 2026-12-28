@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Security
+- **h2ck.me T-34 — UDS short-circuits now honour `allowed_urls`.** The
+  `unix://` scheme dispatch and the `host_alias_map` host-rewrite both
+  ran BEFORE `check_ssrf`, so any DSL that let the caller control the
+  URL string (`url: "${incoming.body.target}"` pattern) could reach
+  any UDS socket on disk regardless of the operator's
+  `internal_requests.allowed_urls` list. `enforce_allowlist_for_non_http`
+  now gates both paths: when the operator has set an allowlist,
+  non-matching URLs are rejected before the socket-dial step runs.
+  Entry shape for `unix://` targets is a literal URL prefix match
+  (`unix:///run/resql.sock`). Empty allowlist preserves pre-fix
+  permissive behaviour (back-compat for existing `uds_transport.rs`
+  tests). Regression pins: `tests/security_h2ck_t34_uds_ssrf.rs`
+  (4 tests: rejection, path-scoped-allowlist unknown-host rejection,
+  empty-allowlist back-compat, opt-in `unix://` admit).
 - **h2ck.me T-33 — URL-template path-traversal fix.** `${…}` inside an
   `http.*` or `parallel_http` step's `args.url` is no longer substituted
   as a raw text splice. The new URL-aware interpolator
