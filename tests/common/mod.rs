@@ -50,22 +50,31 @@ pub fn write_dsl(dsl_root: &Path, rel: &str, body: &str) {
 /// loopback mocks are reachable.
 pub fn build_router(dsl_root: &Path, allowed_urls: Vec<String>) -> Arc<DslRouter> {
     let mut config = AppConfig::default();
-    config.config_path = dsl_root.to_path_buf();
     config.internal_requests.block_private_networks = false;
     config.internal_requests.allowed_urls = allowed_urls;
+    build_router_with_cfg(dsl_root, config)
+}
+
+/// Variant that accepts a caller-constructed `AppConfig`. `config_path`
+/// is overridden to the given `dsl_root` so test authors never need to
+/// think about it — otherwise the config they pass in is used verbatim.
+/// Use this when a test needs a non-default knob (admin flag,
+/// guards mode, allow-lists, etc.) that `build_router` doesn't expose.
+pub fn build_router_with_cfg(dsl_root: &Path, mut config: AppConfig) -> Arc<DslRouter> {
+    config.config_path = dsl_root.to_path_buf();
     let loader = DslLoader::new(config.clone(), HashMap::new());
     let loaded = loader.load_everything().expect("initial load");
     let http = Arc::new(arc_swap::ArcSwap::from_pointee(loaded.http));
     let guards = Arc::new(arc_swap::ArcSwap::from_pointee(loaded.guards));
     let state = StateStore::new();
     let ws = WsRegistry::new();
-    let engine = StepEngine::new(
-        HttpClient::new(&config),
-        ruuter_on_rust::steps::engine::empty_shared_guards(),
-        config.guards.mode,
-    )
-    .with_ws_registry(ws.clone())
-    .with_dsls_shared(http.clone());
+    // Pass the real shared-guards handle (not `empty_shared_guards()`)
+    // so the template-step guards check sees the DSLs' actual guards.
+    // Mirrors `main.rs` wiring — a test that writes no guard files
+    // simply gets an empty tree here, which is harmless.
+    let engine = StepEngine::new(HttpClient::new(&config), guards.clone(), config.guards.mode)
+        .with_ws_registry(ws.clone())
+        .with_dsls_shared(http.clone());
     Arc::new(DslRouter::from_shared(
         http, guards, config, state, ws, engine,
     ))
