@@ -15,50 +15,15 @@
 
 #![allow(clippy::field_reassign_with_default)]
 
+mod common;
+
 use axum::body::{to_bytes, Body};
 use axum::http::Request;
-use ruuter_on_rust::config::AppConfig;
-use ruuter_on_rust::dsl::loader::DslLoader;
-use ruuter_on_rust::http_client::HttpClient;
+use common::{build_router, write_dsl};
 use ruuter_on_rust::router::DslRouter;
-use ruuter_on_rust::state::StateStore;
-use ruuter_on_rust::steps::engine::StepEngine;
-use ruuter_on_rust::ws::WsRegistry;
-use std::collections::HashMap;
-use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 use tempfile::TempDir;
 use tower::ServiceExt;
-
-fn write_dsl(dsl_root: &Path, rel: &str, body: &str) {
-    let path = dsl_root.join(rel);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, body).unwrap();
-}
-
-fn build_router(dsl_root: &Path) -> Arc<DslRouter> {
-    let mut config = AppConfig::default();
-    config.config_path = dsl_root.to_path_buf();
-    // mockito runs on 127.0.0.1 — needs this.
-    config.internal_requests.block_private_networks = false;
-    let loader = DslLoader::new(config.clone(), HashMap::new());
-    let loaded = loader.load_everything().expect("initial load");
-    let http = Arc::new(arc_swap::ArcSwap::from_pointee(loaded.http));
-    let guards = Arc::new(arc_swap::ArcSwap::from_pointee(loaded.guards));
-    let state = StateStore::new();
-    let ws = WsRegistry::new();
-    let engine = StepEngine::new(
-        HttpClient::new(&config),
-        ruuter_on_rust::steps::engine::empty_shared_guards(),
-        config.guards.mode,
-    )
-    .with_ws_registry(ws.clone())
-    .with_dsls_shared(http.clone());
-    Arc::new(DslRouter::from_shared(
-        http, guards, config, state, ws, engine,
-    ))
-}
 
 async fn get(router: Arc<DslRouter>, path_and_query: &str) -> (u16, String) {
     let req = Request::builder()
@@ -135,7 +100,7 @@ reply:
     let safe_input = attacker_input.replace('#', "%23");
     let caller_path = format!("/svc/fetch?id={}", safe_input);
 
-    let (status, body) = get(build_router(tmp.path()), &caller_path).await;
+    let (status, body) = get(build_router(tmp.path(), Vec::new()), &caller_path).await;
     assert_eq!(
         status, 200,
         "[{}] DSL run should succeed; got {} body={}",
@@ -284,7 +249,7 @@ reply:
         ),
     );
 
-    let (status, _body) = get(build_router(tmp.path()), "/svc/fanout").await;
+    let (status, _body) = get(build_router(tmp.path(), Vec::new()), "/svc/fanout").await;
     assert_eq!(status, 200);
     expected.assert_async().await;
     escape.assert_async().await;

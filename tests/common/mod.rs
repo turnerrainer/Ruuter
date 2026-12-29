@@ -20,9 +20,56 @@
 
 #![allow(dead_code)]
 
+use ruuter_on_rust::config::AppConfig;
+use ruuter_on_rust::dsl::loader::DslLoader;
+use ruuter_on_rust::http_client::HttpClient;
+use ruuter_on_rust::router::DslRouter;
+use ruuter_on_rust::state::StateStore;
+use ruuter_on_rust::steps::engine::StepEngine;
+use ruuter_on_rust::ws::WsRegistry;
+use std::collections::HashMap;
+use std::fs;
 use std::io;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tracing_subscriber::fmt::MakeWriter;
+
+/// Write a DSL YAML file at `dsl_root/rel`, creating any missing
+/// parent directories. The common `write_dsl(tmp.path(), "svc/GET/x.yml", body)`
+/// shape used by in-process integration tests.
+pub fn write_dsl(dsl_root: &Path, rel: &str, body: &str) {
+    let path = dsl_root.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, body).unwrap();
+}
+
+/// Boot an in-process `DslRouter` against a filesystem DSL tree.
+/// `allowed_urls` populates `internal_requests.allowed_urls` — pass
+/// an empty vec for the default permissive posture most tests want.
+/// `block_private_networks` is set to `false` so mockito / in-process
+/// loopback mocks are reachable.
+pub fn build_router(dsl_root: &Path, allowed_urls: Vec<String>) -> Arc<DslRouter> {
+    let mut config = AppConfig::default();
+    config.config_path = dsl_root.to_path_buf();
+    config.internal_requests.block_private_networks = false;
+    config.internal_requests.allowed_urls = allowed_urls;
+    let loader = DslLoader::new(config.clone(), HashMap::new());
+    let loaded = loader.load_everything().expect("initial load");
+    let http = Arc::new(arc_swap::ArcSwap::from_pointee(loaded.http));
+    let guards = Arc::new(arc_swap::ArcSwap::from_pointee(loaded.guards));
+    let state = StateStore::new();
+    let ws = WsRegistry::new();
+    let engine = StepEngine::new(
+        HttpClient::new(&config),
+        ruuter_on_rust::steps::engine::empty_shared_guards(),
+        config.guards.mode,
+    )
+    .with_ws_registry(ws.clone())
+    .with_dsls_shared(http.clone());
+    Arc::new(DslRouter::from_shared(
+        http, guards, config, state, ws, engine,
+    ))
+}
 
 /// Thread-safe byte buffer the `tracing` fmt subscriber writes
 /// into. Clone is cheap (`Arc` share) and all clones observe the
