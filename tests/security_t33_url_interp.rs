@@ -1,4 +1,4 @@
-//! h2ck.me T-33 — end-to-end regression tests for URL-template
+//! T-33 — end-to-end regression tests for URL-template
 //! path-traversal. Each test registers a mock on the "ESCAPE PATH" and
 //! a mock on the "EXPECTED PATH" (under the author-intended prefix).
 //! Pre-fix the `escape` mock fires (the attack lands). Post-fix the

@@ -142,7 +142,7 @@ respond:
 /// leak or intent hijack.
 ///
 /// **Post-v1.0** — framework-level Idempotency-Key handling was
-/// removed (h2ck.me findings S1 + S5). This test pins the new
+/// removed (findings S1 + S5). This test pins the new
 /// contract: two callers with the same key on the same endpoint
 /// each get THEIR OWN body echoed back — no cross-caller replay,
 /// no `Idempotency-Replayed` header ever emitted. DSL authors who
@@ -186,7 +186,7 @@ async fn idempotency_no_cross_caller_replay_after_framework_removal() {
     );
 }
 
-/// **Post-v1.0** — `Idempotency-Replayed` header (h2ck.me S5 oracle)
+/// **Post-v1.0** — `Idempotency-Replayed` header (S5 oracle)
 /// is never emitted by the framework, so no membership probe is
 /// possible from the outside.
 #[tokio::test]
@@ -602,7 +602,7 @@ async fn path_traversal_percent_encoded_does_not_pivot() {
 }
 
 /// Sanity: the OpenAPI endpoint is not shadowed by a hostile DSL at
-/// `_/openapi.json`. v0.9.11 (h2ck.me M1): the OpenAPI handler moved
+/// `_/openapi.json`. v0.9.11 (M1): the OpenAPI handler moved
 /// to `admin_router()`, so on the PUBLIC router the DSL-side path
 /// `/_/openapi.json` legitimately falls through to the DSL dispatch
 /// fallback (which then either 404s if no `_/` project exists or
@@ -904,10 +904,10 @@ async fn method_allowlist_case_insensitive_reject() {
     cfg.incoming_requests = IncomingRequestsConfig {
         allowed_method_types: vec!["GET".into()],
         headers: HashMap::new(),
-        // h2ck.me v1 T-7 — required field on IncomingRequestsConfig
+        // T-7 — required field on IncomingRequestsConfig
         // now; None preserves pre-T-7 no-inbound-timeout behaviour.
         request_timeout_ms: None,
-        // h2ck.me v1 T-28 — multipart caps required now; None
+        // T-28 — multipart caps required now; None
         // preserves pre-T-28 unbounded behaviour for this test.
         multipart_max_parts: None,
         multipart_max_part_size: None,
@@ -1440,7 +1440,7 @@ reply:
 
 // ── OpenAPI exposure sanity ────────────────────────────────────────
 
-/// v0.9.11 (h2ck.me M1): flipped from "unauthenticated by design"
+/// v0.9.11 (M1): flipped from "unauthenticated by design"
 /// to "admin-gated by default." The pre-fix rationale ("describes
 /// the same DSL any client can already probe") did not hold once
 /// `declaration:` blocks with typed schemas landed — the spec now

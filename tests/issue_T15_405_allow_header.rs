@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-15 — wrong method → 405 Method Not Allowed with
+//! T-15 — wrong method → 405 Method Not Allowed with
 //! `Allow:` header listing the registered methods (RFC 7231 §7.4.1).
 //!
 //! Pre-fix, `POST /project/existing-path` when only `GET

@@ -1,4 +1,4 @@
-//! h2ck.me v0.9.10-rc audit — PoC tests + fix pins.
+//! security audit v0.9.10-rc audit — PoC tests + fix pins.
 //!
 //! Each test is written to BREAK the currently-shipping behaviour
 //! per CLAUDE.md's "write tests that try to break the fix" rule.
@@ -64,7 +64,7 @@ fn build(files: &[(&str, &str)]) -> DslRouter {
 }
 
 fn build_with_cfg(files: &[(&str, &str)], mut cfg: AppConfig) -> DslRouter {
-    let tmp = std::env::temp_dir().join(format!("ruuter-h2ck-{}", uuid()));
+    let tmp = std::env::temp_dir().join(format!("ruuter-sec-{}", uuid()));
     for (rel, body) in files {
         let p = tmp.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -76,7 +76,7 @@ fn build_with_cfg(files: &[(&str, &str)], mut cfg: AppConfig) -> DslRouter {
     let ws = WsRegistry::new();
     let shared_http = Arc::new(ArcSwap::from_pointee(loaded.http));
     let shared_guards = Arc::new(ArcSwap::from_pointee(loaded.guards));
-    // h2ck.me H1 + v1 T-4 — guards are a required constructor arg
+    // H1 + v1 T-4 — guards are a required constructor arg
     // (was `.with_guards` builder pre-T-4). Passing the real shared
     // guards handle mirrors main.rs wiring so the template step
     // enforces the guards attached to the target DSL.

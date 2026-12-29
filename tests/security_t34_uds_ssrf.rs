@@ -1,4 +1,4 @@
-//! h2ck.me T-34 — the two UDS short-circuits (explicit `unix://` and
+//! T-34 — the two UDS short-circuits (explicit `unix://` and
 //! `host_alias_map` host-rewrite) must honour the operator's
 //! `internal_requests.allowed_urls` allowlist. Pre-fix, both bypassed
 //! `check_ssrf` entirely, so a DSL that let the caller supply the URL

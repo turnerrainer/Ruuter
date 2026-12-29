@@ -185,7 +185,7 @@ impl Default for UdsPool {
 /// plumbing without simplifying the call sites that already have
 /// each value in scope.
 ///
-/// h2ck.me v1 T-2: `response_size_limit` is honoured mid-stream via
+/// T-2: `response_size_limit` is honoured mid-stream via
 /// `Limited::new`, matching the TCP path. Content-Length is also
 /// preflighted before body read so oversized-CL responses skip the
 /// buffering entirely.
@@ -267,7 +267,7 @@ pub async fn request_over_unix_pooled(
         .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
         .collect();
 
-    // h2ck.me v1 T-2 — Content-Length preflight mirrors the TCP path.
+    // T-2 — Content-Length preflight mirrors the TCP path.
     // Skips the body read entirely for oversized-CL responses.
     if let Some(cap) = response_size_limit {
         if let Some(len_str) = response_headers.get("content-length") {
@@ -282,7 +282,7 @@ pub async fn request_over_unix_pooled(
         }
     }
 
-    // h2ck.me v1 T-2 — wrap the body in Limited so a chunked / no-
+    // T-2 — wrap the body in Limited so a chunked / no-
     // Content-Length response can't grow past the cap. Pre-fix,
     // `.into_body().collect()` buffered the full payload before any
     // check ran; a misbehaving sidecar could OOM the process.

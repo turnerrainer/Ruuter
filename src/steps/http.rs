@@ -55,7 +55,7 @@ impl StepExecutor for HttpStepExecutor {
         // evaluates `${runtime}` interpolations, so operators see
         // which template fired without leaking the constant value.
         //
-        // h2ck.me T-33 — both variants route through
+        // T-33 — both variants route through
         // `interpolate_url_template_value`, which does region-aware
         // percent-encoding of `${…}` substitutions so an attacker-
         // controlled value cannot form `..` segments / smuggle `?` /

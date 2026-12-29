@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-14 — `RUUTER_OFFLINE=true` hard-stubs every outbound.
+//! T-14 — `RUUTER_OFFLINE=true` hard-stubs every outbound.
 //!
 //! `dsl-test` already has a MockServer + per-test `http_rewrite:`
 //! for hermetic integration testing; production and staging boot

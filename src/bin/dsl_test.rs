@@ -263,7 +263,7 @@ async fn run_mock_http(
                 mock.register(&setup.mocks);
             }
             for seed in &setup.state {
-                // h2ck.me v1 T-5 — StateStore::set returns Result; a
+                // T-5 — StateStore::set returns Result; a
                 // cap breach during seeding is a harness misconfig,
                 // not a test failure. Expect-panic surfaces the cause.
                 harness
@@ -303,7 +303,7 @@ async fn run_trigger_inject(
                 mock.register(&setup.mocks);
             }
             for seed in &setup.state {
-                // h2ck.me v1 T-5 — StateStore::set returns Result; a
+                // T-5 — StateStore::set returns Result; a
                 // cap breach during seeding is a harness misconfig,
                 // not a test failure. Expect-panic surfaces the cause.
                 harness
@@ -338,7 +338,7 @@ async fn run_ws_client(
     let ws_registry = WsRegistry::new();
     let http_client = HttpClient::new(&config);
     let shared_http_dsls = Arc::new(loaded.http);
-    // h2ck.me v1 T-4 — StepEngine::new requires a guards handle.
+    // T-4 — StepEngine::new requires a guards handle.
     // Wrap the loader's guard tree so template-step guard
     // enforcement matches a real boot.
     let shared_guards: ruuter_on_rust::dsl::loader::SharedGuards =
@@ -381,7 +381,7 @@ async fn run_ws_client(
     for s in &file.tests {
         if let Some(setup) = &s.setup {
             for seed in &setup.state {
-                // h2ck.me v1 T-5 — StateStore::set is fallible; on a
+                // T-5 — StateStore::set is fallible; on a
                 // ws-client seed collision with the cap we surface
                 // the harness failure rather than swallow it.
                 state

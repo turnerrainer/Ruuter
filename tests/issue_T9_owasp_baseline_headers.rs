@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-9 — boot WARN when a non-loopback listener is
+//! T-9 — boot WARN when a non-loopback listener is
 //! configured but `response_default_headers` doesn't include the
 //! OWASP baseline (X-Content-Type-Options, X-Frame-Options,
 //! Strict-Transport-Security, Referrer-Policy).
@@ -221,7 +221,7 @@ fn non_loopback_missing_headers_emits_warn() {
         "WARN must point at book/src/ops/security-checklist.md; got:\n{out}"
     );
     assert!(
-        out.contains("h2ck.me v1 T-9"),
+        out.contains("T-9"),
         "WARN must attribute the fix so operators can search for it; got:\n{out}"
     );
 }

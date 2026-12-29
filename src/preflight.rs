@@ -12,7 +12,6 @@
 //! active DSL path contains `demo-secret` or `your-token-here`, refuse
 //! to boot in prod (WARN in dev).
 //!
-//! Spec: `/home/rainer/Desktop/h2ck.me/projects/_pentest-prep/startup-guard/SPEC.md`.
 
 use std::path::Path;
 

@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-30 — Graceful shutdown on SIGTERM / SIGINT.
+//! T-30 — Graceful shutdown on SIGTERM / SIGINT.
 //!
 //! Pre-fix, `src/main.rs` awaited `axum::serve(...)` (and each
 //! multi-listener spawned task) without a shutdown-signal hook.

@@ -1,4 +1,4 @@
-//! Second-round "break the fix" probes — h2ck.me post-052-060 sweep.
+//! Second-round "break the fix" probes — security audit post-052-060 sweep.
 //!
 //! The v1.x fix batch closed S6, S7, S8, and residuals N1-N4. This
 //! file attacks the seams of those NEW fixes, focussing on inputs

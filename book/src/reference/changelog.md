@@ -43,7 +43,7 @@ reserved for `v1.0.0`.
 
 ## [0.7.0] - 2026-07-24
 
-Security-hardening release. Closes 15 findings from the h2ck.me
+Security-hardening release. Closes 15 findings from the security audit
 pre-publication audit (S1–S8, N1–N4, F1, F2) across three review
 rounds; adds a `cargo audit` CI gate. Every fix has a regression
 test in `tests/security*.rs` (68 tests total, all green).
@@ -72,7 +72,7 @@ Also in this batch (release audit sweep, 2026-07-24):
   the DSL. DSL authors implement idempotency via `state.get` /
   `state.set` with their own identity + body-hash keys — see
   [Idempotency pattern](../dsl/idempotency-pattern.md). Closes
-  h2ck.me findings **S1** (missing body-hash — cross-caller replay)
+  findings **S1** (missing body-hash — cross-caller replay)
   and **S5** (`Idempotency-Replayed` oracle). Config field
   `internal_requests.idempotency` and struct `IdempotencyConfig` are
   removed.

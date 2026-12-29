@@ -1,4 +1,4 @@
-//! h2ck.me T-33 — URL-template interpolation that is aware of its own
+//! T-33 — URL-template interpolation that is aware of its own
 //! URL-syntactic position.
 //!
 //! `${…}` placeholders inside an `http.*` / `parallel_http` step's
@@ -288,7 +288,7 @@ pub fn interpolate_url_template_value(
 
 // ─────────────────────────────────────────────────────────────────
 // Tests — unit-level. Integration tests against a live mockito
-// server live in `tests/security_h2ck_url_interp.rs`.
+// server live in `tests/security_url_interp.rs`.
 // ─────────────────────────────────────────────────────────────────
 
 #[cfg(test)]

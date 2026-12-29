@@ -10,7 +10,7 @@
 //! by returning an oversized body — `HttpClient::request` reads via
 //! `response.bytes().await`, which allocates the whole payload.
 //!
-//! Post-fix (h2ck.me v1 T-1): absent → `Some(16 * 1024 * 1024)`
+//! Post-fix (T-1): absent → `Some(16 * 1024 * 1024)`
 //! (matches `AppConfig::default()` so operator- and no-config paths
 //! converge). Explicit `null` in YAML stays `None` so the opt-in for
 //! uncapped is preserved; `warn_on_raw_config_notes` fires a WARN
@@ -68,7 +68,7 @@ fn explicit_large_numeric_value_stays() {
 }
 
 /// Zero → stays `Some(0)`. The engine's cap-enforcement path treats
-/// zero as "reject any body" (documented at h2ck.me v1 T-8 — same
+/// zero as "reject any body" (documented at T-8 — same
 /// axum `Limited` shape). Not a common operator choice, but the
 /// serde surface must round-trip it faithfully.
 #[test]
@@ -273,7 +273,7 @@ fn default_notes_emit_no_warn() {
 // pinning the plumbing here would be an integration-suite scope
 // creep. The typed-config surface is what T-1 fixes; the enforcement
 // path is separately pinned by the existing http_client tests and
-// h2ck.me T-2 (UDS post-hoc cap → Limited).
+// T-2 (UDS post-hoc cap → Limited).
 // ────────────────────────────────────────────────────────────────
 
 /// Serde-round-trip: serialise a default config, deserialise it,

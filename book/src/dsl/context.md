@@ -47,7 +47,7 @@ The framework offers **no built-in helper** for reading duplicate query values a
 
 WebSocket handshake query parameters go through the same parser and have the same last-wins semantic (see `handle_ws_upgrade` in `src/router/mod.rs`).
 
-Origin: h2ck.me v1 T-32 (F-PR-4 in `BREAK-TESTS-OWASP-PROBES-v1`). Regression coverage in `tests/issue_T32_query_param_last_wins.rs`.
+Origin: T-32 (F-PR-4 in `BREAK-TESTS-OWASP-PROBES-v1`). Regression coverage in `tests/issue_T32_query_param_last_wins.rs`.
 
 ## User variables
 

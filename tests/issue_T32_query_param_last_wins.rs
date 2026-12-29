@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-32 — pin the `incoming.params` last-wins semantic
+//! T-32 — pin the `incoming.params` last-wins semantic
 //! for duplicate query parameter keys.
 //!
 //! `?x=a&x=b&x=c` collapses to `{"x": "c"}` today because

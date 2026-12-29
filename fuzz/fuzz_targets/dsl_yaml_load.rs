@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-23 — fuzz target for the DSL YAML loader.
+//! T-23 — fuzz target for the DSL YAML loader.
 //!
 //! The DSL loader is the single biggest attack surface on Ruuter's
 //! Rust side: it takes arbitrary YAML from `DSL/**` and turns it

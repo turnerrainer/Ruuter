@@ -146,7 +146,7 @@ impl StepExecutor for TemplateStepExecutor {
         }
         child_ctx = child_ctx.with_expr_registry(self.engine.expr_registry().clone());
 
-        // h2ck.me H1 — enforce every guard that gates the target
+        // H1 — enforce every guard that gates the target
         // route BEFORE running the callee body. Without this, a
         // public DSL that says `template: admin/things` silently
         // bypasses the guard on `POST/admin` (or the project-level

@@ -10,7 +10,7 @@
 #   -H 'Content-Type: application/json' \
 #   -d '{"from":"A","to":"B","amount":100}'
 
-# h2ck.me v1 T-12 — declaration block added to demonstrate
+# T-12 — declaration block added to demonstrate
 # the declaration surface. `additive: true` means the
 # allowlist below is documentation-only; undeclared fields
 # still pass through, so this sample keeps its existing

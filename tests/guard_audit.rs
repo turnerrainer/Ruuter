@@ -210,7 +210,7 @@ fn audit_closest_only_keeps_project_guard_and_only_innermost_method_ancestor() {
     );
 }
 
-/// v0.9.11 (h2ck.me H2a): WS/inbound handlers ARE now surfaced in
+/// v0.9.11 (H2a): WS/inbound handlers ARE now surfaced in
 /// the audit. Pre-fix the WS bucket was silently dropped from
 /// `audit_all_routes`, which meant `/_/unguarded` reported
 /// `unguarded: 0` while an unauthenticated attacker could upgrade

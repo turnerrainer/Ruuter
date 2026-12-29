@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-8 — early-reject on `Content-Length > cap` before
+//! T-8 — early-reject on `Content-Length > cap` before
 //! any body bytes are read.
 //!
 //! Background (RUNTIME-FINDINGS FN1 reframed): `axum::body::to_bytes`

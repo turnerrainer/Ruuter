@@ -121,7 +121,7 @@ reply:
 
 #[tokio::test]
 async fn inbound_multipart_form_data_parses_file_parts() {
-    // h2ck.me v1 T-10 — post-fix, the field NAME wins over
+    // T-10 — post-fix, the field NAME wins over
     // filename as the incoming.body map key. Pre-fix this DSL
     // read `${incoming.body['note.txt']}` (the client-controlled
     // filename); post-fix it must read `${incoming.body.file}`

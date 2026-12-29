@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-13 — boot WARN when `csrf.allowed_origins` is
+//! T-13 — boot WARN when `csrf.allowed_origins` is
 //! empty.
 //!
 //! Pre-fix, `csrf.allowed_origins == []` silently disabled the

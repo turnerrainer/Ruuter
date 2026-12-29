@@ -385,7 +385,7 @@ fn setup_bindings<'js>(ctx: &rquickjs::Ctx<'js>, context: &ExecutionContext) -> 
             None => Value::Null,
         },
     );
-    // h2ck.me S4 — mirror boa.rs: expose the trusted origin.
+    // S4 — mirror boa.rs: expose the trusted origin.
     incoming.insert(
         "origin",
         Value::String(context.request_origin().to_string()),

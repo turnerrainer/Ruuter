@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-7 — inbound `TimeoutLayer` for slow-body /
+//! T-7 — inbound `TimeoutLayer` for slow-body /
 //! slow-header clients.
 //!
 //! Pre-fix, `DslRouter::build_axum_router_from_arc` wired only

@@ -124,7 +124,7 @@ impl StepExecutor for ParallelHttpStepExecutor {
         for peer in &peers {
             context.set_variable("peer".to_string(), peer.clone());
 
-            // h2ck.me T-33 — URL-aware interpolation (same posture as
+            // T-33 — URL-aware interpolation (same posture as
             // the single-HTTP step at src/steps/http.rs). Encodes
             // path / query / fragment substitutions so `${peer}` and
             // `${incoming.*}` values cannot form dot-segments / inject

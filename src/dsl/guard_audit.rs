@@ -121,7 +121,7 @@ pub fn guard_keys_for_dsl(
 /// `dsl-lint --require-guard` and `GET /_/unguarded` produce stable
 /// output.
 ///
-/// v0.9.11 (h2ck.me H2a): WS routes ARE now included. The WS server
+/// v0.9.11 (H2a): WS routes ARE now included. The WS server
 /// enforces guards as of the same release, and even before that fix
 /// landed the audit endpoint's sole purpose was to identify routes
 /// with no applicable guard — silently omitting WS from that report

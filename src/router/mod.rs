@@ -186,7 +186,7 @@ impl DslRouter {
         }
     }
 
-    /// h2ck.me v1 T-15 — return the sorted list of HTTP methods
+    /// T-15 — return the sorted list of HTTP methods
     /// that DO resolve for `(project, path)`. Used to produce the
     /// `Allow:` header on a 405 Method Not Allowed response when
     /// the requested method doesn't match but the path exists for
@@ -266,12 +266,12 @@ impl DslRouter {
         Arc::new(self).build_axum_router_from_arc()
     }
 
-    /// Issue #45 + h2ck.me M1 — admin-scoped audit + spec endpoints.
+    /// Issue #45 + M1 — admin-scoped audit + spec endpoints.
     /// Mounts:
     ///
     /// - `GET /_/unguarded` (issue #45) — runtime overview of guarded
     ///   vs unguarded routes across the loaded tree.
-    /// - `GET /_/openapi.json` (h2ck.me M1) — auto-generated OpenAPI
+    /// - `GET /_/openapi.json` (M1) — auto-generated OpenAPI
     ///   3.1 spec. Previously mounted on the public router; moved
     ///   here so it stops enumerating the DSL surface (methods, paths,
     ///   declared request/response schemas) to unauthenticated
@@ -288,7 +288,7 @@ impl DslRouter {
         Router::new()
             .route("/_/unguarded", get(handle_unguarded))
             .route("/_/openapi.json", get(openapi_handler))
-            // h2ck.me v1 T-5 — per-project state-store footprint.
+            // T-5 — per-project state-store footprint.
             // Cap-diagnostic. Only meaningful once the operator has
             // set `state.max_entries_per_project`; the endpoint
             // works with the cap-off store too but the response
@@ -310,13 +310,13 @@ impl DslRouter {
     /// dispatch a self-call.
     pub fn build_axum_router_from_arc(self: Arc<Self>) -> Router {
         let cors = build_cors_layer(&self.config.cors);
-        // h2ck.me v1 T-7 — inbound request wall-clock deadline via
+        // T-7 — inbound request wall-clock deadline via
         // tower_http::timeout::TimeoutLayer. Snapshot the config
         // value before consuming `self` into the router state.
         let request_timeout = self.config.incoming_requests.request_timeout_ms;
         let state = self;
 
-        // h2ck.me M1 — `/_/openapi.json` moved to admin_router. The
+        // M1 — `/_/openapi.json` moved to admin_router. The
         // public surface here is only `/health` (a load-balancer
         // liveness probe) plus the DSL-routed fallback.
         let mut router = Router::new()
@@ -326,7 +326,7 @@ impl DslRouter {
         if let Some(layer) = cors {
             router = router.layer(layer);
         }
-        // h2ck.me v1 T-7 — layered AFTER CORS so pre-flight OPTIONS
+        // T-7 — layered AFTER CORS so pre-flight OPTIONS
         // still responds fast even under heavy load. `None` opts
         // out of the timeout (matches pre-T-7 behaviour); a numeric
         // value produces a `504 Gateway Timeout` on breach with
@@ -506,7 +506,7 @@ impl SelfCallHandler for DslRouter {
 }
 
 async fn health_check() -> impl IntoResponse {
-    // h2ck.me S7 — return only what a load-balancer needs. The
+    // S7 — return only what a load-balancer needs. The
     // framework name and version used to be surfaced here, which is
     // enough to fingerprint the Ruuter build for downstream
     // advisory-matching. Operators who want that info should ship it
@@ -591,7 +591,7 @@ async fn handle_unguarded(State(router): State<Arc<DslRouter>>) -> impl IntoResp
     }))
 }
 
-/// h2ck.me v1 T-5 — per-project state-store footprint for operator
+/// T-5 — per-project state-store footprint for operator
 /// diagnostics. Admin-gated (`RUUTER_ADMIN_ENABLED=true` and mounted
 /// via `admin_router`). Body shape:
 /// ```json
@@ -695,7 +695,7 @@ async fn handle_request(State(router): State<Arc<DslRouter>>, mut request: Reque
     let start = std::time::Instant::now();
     let method_str = request.method().as_str().to_string();
     let uri_path = request.uri().path().to_string();
-    // h2ck.me v1 T-16 — if the URL's first path segment doesn't
+    // T-16 — if the URL's first path segment doesn't
     // match a known project, don't echo it as `dsl.project` in
     // the trace span or access log. Pre-fix, an attacker probing
     // `POST /candidate-name/foo` for every candidate name saw
@@ -833,7 +833,7 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
     let method = request.method().clone();
     let uri = request.uri().clone();
     let headers = request.headers().clone();
-    // h2ck.me S4 — pull the socket peer out of the request's
+    // S4 — pull the socket peer out of the request's
     // extensions if present. `into_make_service_with_connect_info`
     // installs it on real TCP serves. Tests using `Router::oneshot`
     // (no socket) leave it unset — those callers get `None` and
@@ -1074,7 +1074,7 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
         }
     }
 
-    // h2ck.me v1 T-8 — Content-Length preflight. `axum::body::to_bytes`
+    // T-8 — Content-Length preflight. `axum::body::to_bytes`
     // uses `http_body_util::Limited` internally and DOES reject
     // mid-stream on the first over-limit frame — user-space
     // accumulation is bounded at ~16 MiB. But when the client
@@ -1100,7 +1100,7 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
                         "declared": declared,
                         "cap": MAX_INBOUND_BODY_BYTES,
                         "message": format!(
-                            "declared Content-Length {} exceeds inbound body cap {} (h2ck.me v1 T-8)",
+                            "declared Content-Length {} exceeds inbound body cap {} (T-8)",
                             declared, MAX_INBOUND_BODY_BYTES
                         ),
                     })),
@@ -1189,7 +1189,7 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
                     .into_response();
             }
         };
-        // h2ck.me v1 T-28 — cap the number of parts + per-part size
+        // T-28 — cap the number of parts + per-part size
         // BEFORE the excess bytes are buffered, so an attacker
         // sending a 10 000-part body doesn't allocate 10 000 HashMap
         // entries just to have the last 9 900 discarded.
@@ -1239,7 +1239,7 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
         HashMap::new()
     };
 
-    // h2ck.me S4 — X-Forwarded-For / X-Real-IP are ONLY adopted as
+    // S4 — X-Forwarded-For / X-Real-IP are ONLY adopted as
     // `incoming.origin` when the direct TCP peer is in
     // `config.proxy.trusted`. From an untrusted peer those headers
     // are still passed through in `incoming.headers` (a DSL can look
@@ -1251,7 +1251,7 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
     let origin = resolve_origin(&headers_map, peer_addr, &router.config.proxy.trusted);
 
     // v0.7.0: framework-level Idempotency-Key handling was removed
-    // (h2ck.me findings S1 + S5). DSL authors implement idempotency
+    // (findings S1 + S5). DSL authors implement idempotency
     // via `state.get`/`state.set` with their own identity + body-
     // hash keys — see `book/src/dsl/idempotency-pattern.md`. This
     // gives consumers control over what "same request" means (body
@@ -1363,7 +1363,7 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
             )
         }
         Err(RuuterError::FileNotFound(_)) => {
-            // h2ck.me v1 T-15 — if the path exists for at least one
+            // T-15 — if the path exists for at least one
             // OTHER method, return 405 with an `Allow:` header
             // listing the registered methods (RFC 7231 §7.4.1).
             // 404 stays reserved for "no such path at all".
@@ -1499,7 +1499,7 @@ async fn handle_request_inner(router: Arc<DslRouter>, request: Request) -> Respo
             resp
         }
         (Err(_), _, false) => {
-            // h2ck.me v1 T-15 — error branches produce `extra_headers`
+            // T-15 — error branches produce `extra_headers`
             // too (405 carries `Allow: <methods>`). Apply them here
             // so the response goes out with the same header shape
             // as the Ok branches. Pre-T-15 this branch dropped
@@ -1636,7 +1636,7 @@ impl DslRouter {
             .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
             .collect();
 
-        // h2ck.me H2b — run the guard chain BEFORE accepting the WS
+        // H2b — run the guard chain BEFORE accepting the WS
         // upgrade. Without this, a guard configured for the
         // project-level `*` key (or a WS-scoped `WS/<prefix>`)
         // silently didn't apply, so any client could open a socket
@@ -1719,7 +1719,7 @@ impl DslRouter {
         headers_map: HashMap<String, String>,
     ) {
         let connection_id = random_client_id();
-        // h2ck.me M3 — bounded per-connection outbound queue. Prevents
+        // M3 — bounded per-connection outbound queue. Prevents
         // a slow WS client combined with a `broadcast_where` fan-out
         // from growing the sender queue without limit.
         let (out_tx, mut out_rx) =
@@ -1830,7 +1830,7 @@ impl DslRouter {
     }
 }
 
-/// h2ck.me v1 T-28 — typed error from `parse_multipart_body` so the
+/// T-28 — typed error from `parse_multipart_body` so the
 /// caller can map cap violations to 413 and shape-level parse
 /// errors to 400. The pre-T-28 code returned `Result<_, String>`
 /// and hard-coded a 400 for every failure, which conflated "body
@@ -1862,7 +1862,7 @@ pub(crate) enum MultipartError {
 /// multipart crate). We only need the "extract every part into the
 /// map" contract; boundary detection is delegated.
 ///
-/// h2ck.me v1 T-28 — the `max_parts` and `max_part_size` args (both
+/// T-28 — the `max_parts` and `max_part_size` args (both
 /// `Option<usize>`, `None` = unbounded) let the caller enforce
 /// operator-configured caps. Cap breaches surface as
 /// `MultipartError::TooManyParts` / `PartTooLarge` for the caller
@@ -1913,7 +1913,7 @@ async fn parse_multipart_body(
             }
         }
         let content = String::from_utf8_lossy(&bytes).into_owned();
-        // h2ck.me v1 T-10 — prefer the FIELD NAME as the map key
+        // T-10 — prefer the FIELD NAME as the map key
         // over the filename. Pre-fix, `filename.or(name)` meant an
         // attacker-controlled filename (path-traversal shape,
         // Unicode homoglyph, etc.) became the map key that
@@ -2307,7 +2307,7 @@ fn trace_id_from(traceparent: &str) -> Option<&str> {
 /// preflighted browsers always send Origin; a caller without it is either
 /// non-browser (which should authenticate with a Bearer token, not a cookie)
 /// or a stripped proxy (which is exactly what the CSRF check catches).
-/// h2ck.me S4 — compute the `origin` string handed to the DSL
+/// S4 — compute the `origin` string handed to the DSL
 /// execution context. Adopts `X-Forwarded-For` (or `X-Real-IP` as a
 /// fallback) only when the direct TCP peer's IP is in the
 /// operator-configured `proxy.trusted` list; otherwise uses the peer
@@ -2320,7 +2320,7 @@ fn resolve_origin(
     peer_addr: Option<SocketAddr>,
     trusted_proxies: &[String],
 ) -> String {
-    // h2ck.me N3 — parse both the peer IP and the operator-configured
+    // security audit N3 — parse both the peer IP and the operator-configured
     // trust list as `IpAddr` and canonicalise IPv4-mapped-IPv6 so the
     // dual-stack accept path doesn't silently drop trust. An operator
     // writing `trusted: ["127.0.0.1"]` continues to work whether the
@@ -2335,7 +2335,7 @@ fn resolve_origin(
         None => false,
     };
     if peer_is_trusted {
-        // h2ck.me N2 — pick the leftmost value from the
+        // security audit N2 — pick the leftmost value from the
         // comma-separated `X-Forwarded-For` chain (RFC 7239 semantics:
         // leftmost is the original client). Fall back to `X-Real-IP`
         // when XFF is absent. Only accept a header value that parses

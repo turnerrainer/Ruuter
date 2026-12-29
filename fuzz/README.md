@@ -1,4 +1,4 @@
-# Fuzz targets — h2ck.me v1 T-23
+# Fuzz targets — T-23
 
 `cargo-fuzz` targets for the highest-value parsers in Ruuter-on-Rust.
 Fleet doctrine §9.3 names DSL loading as adoption target #1 and DTO

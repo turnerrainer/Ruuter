@@ -7,7 +7,7 @@ by the framework, and no `Idempotency-Replayed` header is emitted.
 The reason is that "the same request" is not a framework decision.
 Cross-caller replay, body canonicalisation rules, tenant scoping,
 and TTL are all product concerns. When the framework guessed at
-these it created security surfaces (h2ck.me findings **S1** —
+these it created security surfaces (findings **S1** —
 missing body-hash allowed cross-caller replay, and **S5** —
 `Idempotency-Replayed` acted as an oracle for probing keys). Both
 went away with the framework-level implementation.
