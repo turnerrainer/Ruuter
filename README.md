@@ -3,32 +3,41 @@
 Rust implementation of Ruuter — a declarative REST/WebSocket router
 driven by YAML DSLs on disk.
 
-**Version:** 0.14.0-rc (pre-release; v1.0.0 is the next stable target) · **License:** Apache-2.0 · **Author:** Rainer Türner
+**Version:** 0.15.0-rc (pre-release; v1.0.0 is the next stable target) · **License:** Apache-2.0 · **Author:** Rainer Türner
 
-> **Upgrading from v0.13.0-rc?** Minor RC — DSL constants (`[#NAME]`
-> / `#{NAME}`) stay symbolic in step logs instead of leaking their
-> resolved values. Zero migration — existing YAML + `constants.ini`
-> files run identically.
+> **Upgrading from v0.14.0-rc?** Minor RC — outbound-URL hardening
+> (T-33 URL-template path traversal + T-34 UDS allowlist bypass),
+> plus the OTLP CLIENT-span feature and integer `http.response.status_code`
+> fix. Zero migration for the common case; only operators who had
+> set `internal_requests.allowed_urls` while also relying on the
+> `unix://` or `host_alias_map` paths need to add an explicit
+> prefix entry.
 >
-> - **Secrets no longer leak via the step-log trail.** `switch`
->   conditions, `log:` payloads, `return:` body previews, `http.*`
->   URLs (plus the HTTP transport-failure WARN), and `state.*`
->   `key=` / `value=` attributes now render the author's `[#NAME]`
->   / `#{NAME}` form in logs. The engine still evaluates against
->   the resolved value — DSL semantics unchanged.
-> - **Operator action: none.** No `constants.ini` edits, no
->   `ruuter.yaml` knobs. `logging.redact_headers` /
->   `redact_body_fields` continue to layer on top for runtime
->   values that aren't DSL constants.
-> - **`/_/sources` + serialised DSL output** now carry the
->   author's raw symbolic form rather than the resolved value, so
->   admin dumps don't round-trip secrets to disk.
-> - **Rust-API additions** (affects embedders only; the binary is
->   unchanged): new `InterpolatedExpr { raw, resolved }`;
->   additional `*_resolved` `#[serde(skip)]` fields on
->   `LogStep` / `ReturnStep` / `HttpArgs` / `StateOp::{Get,Set,Delete}`.
+> - **URL-template `${…}` substitutions are now percent-encoded
+>   by region** (path / query / fragment). A DSL
+>   `url: "https://api/users/${incoming.params.id}"` whose caller
+>   supplied `id=../../../admin` (or `%2e%2e`, `\`, `?x=1`, `#frag`
+>   variants) previously reached `https://api/admin` on the wire;
+>   post-fix, the substituted bytes are encoded so the parser
+>   sees one path segment. DSL authors whose substituted values
+>   contain only safe chars see verbatim output.
+> - **UDS short-circuits honour `allowed_urls`.** The `unix://`
+>   scheme dispatch and `host_alias_map` host-rewrite both ran
+>   before `check_ssrf`. Post-fix, a non-empty allowlist is
+>   enforced on both paths (empty allowlist stays permissive for
+>   back-compat). Operators who intend a specific UDS add an
+>   explicit `unix:///run/resql.sock` entry.
+> - **OTLP CLIENT spans for every outbound DSL call** (export-on
+>   path only) — `http.*` and `parallel_http` peers each wrap
+>   their request in a CLIENT span parented on the request's
+>   `traceparent`. Service maps that derive edges from CLIENT
+>   spans now draw Ruuter → callee links. With export OFF nothing
+>   changes.
+> - **OTLP SERVER span exports `http.response.status_code` as an
+>   int** (was the string `"200"`). Backend queries matching the
+>   string form must flip to the number.
 >
-> Full detail in [CHANGELOG.md § 0.14.0-rc](CHANGELOG.md#0140-rc---2026-12-09).
+> Full detail in [CHANGELOG.md § 0.15.0-rc](CHANGELOG.md#0150-rc---2026-12-29).
 
 ## Try it in one command
 
@@ -36,7 +45,7 @@ Multi-arch image (linux/amd64 + linux/arm64) on Docker Hub and GHCR:
 
 ```bash
 docker run -d --name ruuter -p 8080:8080 \
-    turnerrainer/ruuter:0.14.0-rc
+    turnerrainer/ruuter:0.15.0-rc
 ```
 
 - Health check: `curl http://localhost:8080/health` → `{"status":"ok"}`.
@@ -50,7 +59,7 @@ works out of the box. Mount your own tree to override:
 docker run -d --name ruuter -p 8080:8080 \
     -v $(pwd)/DSL:/app/DSL:ro \
     -v $(pwd)/constants.ini:/app/constants.ini:ro \
-    turnerrainer/ruuter:0.14.0-rc
+    turnerrainer/ruuter:0.15.0-rc
 ```
 
 Prefer a shorter pull recipe? While we're on release candidates,
@@ -73,12 +82,12 @@ version they'll be validating against:
 ```bash
 # Lint every DSL under ./DSL against constants.ini.
 docker run --rm -v "$PWD:/w" -w /w \
-    turnerrainer/ruuter:0.14.0-rc \
+    turnerrainer/ruuter:0.15.0-rc \
     dsl-lint --dsl DSL --constants constants.ini
 
 # Run every DSL-test scenario under ./DSL-tests.
 docker run --rm -v "$PWD:/w" -w /w \
-    turnerrainer/ruuter:0.14.0-rc \
+    turnerrainer/ruuter:0.15.0-rc \
     dsl-test --dsl DSL --tests DSL-tests --constants constants.ini
 ```
 

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.15.0-rc] - 2026-12-29
+
 ### Security
 - **T-34 — UDS short-circuits now honour `allowed_urls`.** The
   `unix://` scheme dispatch and the `host_alias_map` host-rewrite both
@@ -39,9 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pins: `tests/security_t33_url_interp.rs` (9 integration tests
   covering V1..V7 variants + boundary + parallel_http parity) plus 12
   unit tests in `src/steps/url_interp.rs`.
-
-### Security
-
 - **GHSA-w9wp-h8wv-79jx / CVE-2026-48504 — `opentelemetry_sdk` bumped to
   0.32.1 (unbounded memory allocation in W3C Baggage propagation).**
   The whole OpenTelemetry set moves together (`opentelemetry` 0.32,
