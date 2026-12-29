@@ -1,4 +1,4 @@
-//! Third-round "break the fix" probes — h2ck.me post-061-062-056.
+//! Third-round "break the fix" probes — security audit post-061-062-056.
 //!
 //! F1 (trailing-slash allowlist) and F2 (hostname → private-IP
 //! blocklist) fixes landed. 056 CI gate landed. This file attacks

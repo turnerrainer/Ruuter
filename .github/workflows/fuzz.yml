@@ -1,6 +1,6 @@
 name: fuzz
 
-# h2ck.me v1 T-23 — nightly cargo-fuzz sweep on the DSL loader and
+# T-23 — nightly cargo-fuzz sweep on the DSL loader and
 # JSON body deserialiser. Findings surface as checked-in `#[test]`
 # cases in the main suite; the fuzz corpus rotation loses inputs
 # on run, so the important artefact is the promoted regression

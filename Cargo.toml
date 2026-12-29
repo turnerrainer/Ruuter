@@ -42,6 +42,11 @@ dashmap = "6.1"
 indexmap = { version = "2.5", features = ["serde"] }
 tokio-tungstenite = { version = "0.24", features = ["native-tls", "url"] }
 url = "2.5"
+# h2ck.me T-33 — percent-encoding of attacker-controlled substrings when
+# they're spliced into URL path / query / fragment position by a DSL
+# `${…}` template. Already pulled in as a transitive of `url` 2.5;
+# naming it explicitly pins the API we rely on.
+percent-encoding = "2.3"
 rand = "0.8"
 rquickjs = { version = "0.15", optional = true, features = ["parallel", "futures"] }
 sha2 = "0.10"

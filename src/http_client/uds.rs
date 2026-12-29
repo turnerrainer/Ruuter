@@ -34,7 +34,7 @@ use super::HttpResponse;
 /// - `path_and_query` — the request-line target, e.g. `/orders?limit=10`
 /// - `method`, `body`, `headers` — same shape as TCP client
 /// - `timeout` — wall-clock limit; both connect and read are covered
-/// - `response_size_limit` — h2ck.me v1 T-2: when `Some(cap)`, the
+/// - `response_size_limit` — T-2: when `Some(cap)`, the
 ///   response body is wrapped in `http_body_util::Limited` before
 ///   `.collect()`, so a misbehaving sidecar returning a very large
 ///   body aborts mid-stream at the cap boundary instead of being
@@ -138,7 +138,7 @@ pub async fn request_over_unix(
             .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
             .collect();
 
-        // h2ck.me v1 T-2 — Content-Length preflight, mirrors the TCP
+        // T-2 — Content-Length preflight, mirrors the TCP
         // path at `http_client/mod.rs`. Skips the body read entirely
         // when the upstream declared a length bigger than the cap;
         // the streaming Limited::new below is the mid-stream fallback
@@ -156,7 +156,7 @@ pub async fn request_over_unix(
             }
         }
 
-        // h2ck.me v1 T-2 — wrap the body in Limited so the reader
+        // T-2 — wrap the body in Limited so the reader
         // aborts mid-stream at the cap. Pre-fix, `.into_body().collect()`
         // buffered the full upstream payload before any check ran; a
         // misbehaving sidecar could OOM the process by sending

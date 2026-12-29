@@ -8,7 +8,7 @@
 //! a DSL in project `A` cannot read or write keys belonging to
 //! project `B`.
 //!
-//! h2ck.me v1 T-5 — the store now supports an OPTIONAL per-project
+//! T-5 — the store now supports an OPTIONAL per-project
 //! entry cap (`state.max_entries_per_project` in ruuter.yaml, default
 //! 100_000). Pre-fix, `DashMap<StateKey, Value>` had no cap, no TTL,
 //! no eviction — a DSL that keyed state on request data
@@ -52,7 +52,7 @@ pub struct ProjectStats {
 #[derive(Clone, Debug)]
 pub struct StateStore {
     inner: Arc<DashMap<StateKey, Value>>,
-    /// h2ck.me v1 T-5 — per-project entry cap. `None` = unbounded
+    /// T-5 — per-project entry cap. `None` = unbounded
     /// (pre-fix behaviour; safe only when every DSL keys on a
     /// bounded namespace). Set from `state.max_entries_per_project`
     /// in ruuter.yaml.
@@ -75,7 +75,7 @@ impl Default for StateStore {
 }
 
 impl StateStore {
-    /// h2ck.me v1 T-5 — pre-existing API kept unbounded so tests
+    /// T-5 — pre-existing API kept unbounded so tests
     /// that never wired a cap continue to work. Production paths
     /// (main.rs, testkit) go through `with_config` instead.
     pub fn new() -> Self {
@@ -87,7 +87,7 @@ impl StateStore {
         }
     }
 
-    /// h2ck.me v1 T-5 — build a store from `AppConfig::state`. Wires
+    /// T-5 — build a store from `AppConfig::state`. Wires
     /// the operator-configured `max_entries_per_project`; `None`
     /// preserves the pre-fix unbounded behaviour for operators who
     /// opt out explicitly (`state.max_entries_per_project: null`).
@@ -118,14 +118,14 @@ impl StateStore {
             .map(|v| v.clone())
     }
 
-    /// h2ck.me v1 T-5 — `set` now returns `Result<()>` so an
+    /// T-5 — `set` now returns `Result<()>` so an
     /// oversubscribed project fails cleanly with an
     /// `InvalidStep`-flavoured error instead of silently growing
     /// the map. Pre-T-5 callers that ignored the return value need
     /// to `?` it or handle explicitly. Setting an EXISTING key is
     /// always allowed (it's an update, no count change).
     ///
-    /// h2ck.me v1 T-24 — pre-fix, the update-vs-new-key branch used
+    /// T-24 — pre-fix, the update-vs-new-key branch used
     /// `contains_key` followed by a separate `insert`. Two threads
     /// racing on the same new key could both observe "absent," both
     /// bump the per-project counter, and both `insert` (idempotent).
@@ -156,7 +156,7 @@ impl StateStore {
                     if current >= cap {
                         return Err(RuuterError::InvalidStep(format!(
                             "state.set rejected for project '{}': entry count {} \
-                             reached the cap max_entries_per_project={} (h2ck.me v1 T-5). \
+                             reached the cap max_entries_per_project={} (T-5). \
                              Delete unused keys or raise the cap in ruuter.yaml.",
                             project, current, cap
                         )));
@@ -174,7 +174,7 @@ impl StateStore {
                             entries = current + 1,
                             cap = cap,
                             "state store for project reached 80% of max_entries_per_project cap \
-                             (h2ck.me v1 T-5) — inserts will start failing at {}%",
+                             (T-5) — inserts will start failing at {}%",
                             100
                         );
                     }
@@ -212,7 +212,7 @@ impl StateStore {
         self.inner.is_empty()
     }
 
-    /// h2ck.me v1 T-5 — per-project entry count. Returns 0 for a
+    /// T-5 — per-project entry count. Returns 0 for a
     /// project with no entries. Used by the boot-time WARN scan and
     /// the `project_stats` iterator; also handy for tests.
     pub fn project_entry_count(&self, project: &str) -> usize {
@@ -230,12 +230,12 @@ impl StateStore {
         }
     }
 
-    /// h2ck.me v1 T-5 — the cap in effect (or None for unbounded).
+    /// T-5 — the cap in effect (or None for unbounded).
     pub fn max_entries_per_project(&self) -> Option<usize> {
         self.max_entries_per_project
     }
 
-    /// h2ck.me v1 T-5 — test accessor that returns whether the
+    /// T-5 — test accessor that returns whether the
     /// store has already emitted the once-per-project 80% WARN
     /// for `project`. Exposed so regression tests can assert on
     /// the deterministic internal state without racing against
@@ -245,7 +245,7 @@ impl StateStore {
         self.warned_projects.contains_key(project)
     }
 
-    /// h2ck.me v1 T-5 — every project that has state in the store.
+    /// T-5 — every project that has state in the store.
     /// Snapshot; concurrent modification isn't reflected.
     pub fn project_stats(&self) -> Vec<ProjectStats> {
         let cap = self.max_entries_per_project;
@@ -280,7 +280,7 @@ impl StateStore {
     /// Atomic read-modify-write. Closure receives the current value
     /// (or `None` if absent) and returns the new value.
     ///
-    /// h2ck.me v1 T-5 — `update` on a new-key insert path also
+    /// T-5 — `update` on a new-key insert path also
     /// honours the cap. If the key is absent and the cap is reached,
     /// this returns `Err`; existing-key update paths are always
     /// allowed. Signature is `Result<Value>` (was `Value` pre-fix)
@@ -305,7 +305,7 @@ impl StateStore {
                 if current >= cap {
                     return Err(RuuterError::InvalidStep(format!(
                         "state.update rejected for project '{}': entry count {} \
-                         reached the cap max_entries_per_project={} (h2ck.me v1 T-5).",
+                         reached the cap max_entries_per_project={} (T-5).",
                         project, current, cap
                     )));
                 }

@@ -81,7 +81,7 @@ pub struct StepEngine {
     /// or the redact lists is a config-file change + process restart,
     /// not a per-clone runtime decision.
     logging: Arc<LoggingConfig>,
-    /// h2ck.me H1 — atomically-swappable handle to the loaded guard
+    /// H1 — atomically-swappable handle to the loaded guard
     /// tree, used by the `template:` step to enforce access control
     /// on the target DSL before dispatching. Populated at
     /// construction time; the template step invokes every applicable
@@ -89,7 +89,7 @@ pub struct StepEngine {
     /// the callee body — closing the "public DSL templates into
     /// guarded admin route" bypass path.
     ///
-    /// h2ck.me v1 T-4: this is now a REQUIRED constructor arg (not
+    /// T-4: this is now a REQUIRED constructor arg (not
     /// `Option`). Pre-T-4, an `Option<SharedGuards>` field paired
     /// with a `with_guards` builder meant any caller who forgot to
     /// wire guards silently reopened H1. Callers with genuinely no
@@ -105,7 +105,7 @@ pub struct StepEngine {
     detach_registry: Option<DetachRegistry>,
 }
 
-/// h2ck.me v1 T-4 — an empty `SharedGuards` handle. Used by
+/// T-4 — an empty `SharedGuards` handle. Used by
 /// test fixtures, `dsl-test`, and any StepEngine caller that
 /// legitimately has no guards. Explicit call at the constructor
 /// site makes the "no guards" choice reviewable in code, so a
@@ -131,7 +131,7 @@ pub struct DslExecutionResult {
 }
 
 impl StepEngine {
-    /// h2ck.me v1 T-4 — `guards` and `guards_mode` are now REQUIRED
+    /// T-4 — `guards` and `guards_mode` are now REQUIRED
     /// positional args. Pre-T-4, `guards: Option<SharedGuards>`
     /// meant any caller who forgot to wire the guard tree silently
     /// skipped template-step guard enforcement, reopening the H1

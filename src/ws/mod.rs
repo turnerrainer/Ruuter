@@ -9,7 +9,7 @@
 //! `mpsc::Sender<Outbound>` is held in this registry keyed by an
 //! arbitrary connection id (string). A DSL invokes
 //! `ws_send: { to: "<id>", payload: ... }` and the registry forwards
-//! the payload to the right writer. Bounded (v0.9.11 / h2ck.me M3):
+//! the payload to the right writer. Bounded (v0.9.11 / M3):
 //! a slow reader on one connection cannot grow the process's memory
 //! without limit through a `broadcast_where` fan-out.
 //!
@@ -51,7 +51,7 @@ pub enum Outbound {
 }
 
 /// Alias for the bounded sender type carried in the registry.
-/// v0.9.11 (h2ck.me M3): every WS writer channel is bounded so a
+/// v0.9.11 (M3): every WS writer channel is bounded so a
 /// slow / dead reader combined with a `broadcast_where` fan-out
 /// cannot grow the sender queue without limit. `send`s that hit a
 /// full queue surface as `WouldBlock` (unicast) or a delivery skip
@@ -112,7 +112,7 @@ impl WsRegistry {
         let entry = self.inner.get(id).ok_or_else(|| {
             RuuterError::InvalidStep(format!("ws_send: no such connection '{}'", id))
         })?;
-        // h2ck.me M3 — bounded channel semantics. `try_send` returns
+        // M3 — bounded channel semantics. `try_send` returns
         // `TrySendError::Full` when the peer's outbound queue is at
         // capacity (slow reader); the DSL author sees a concrete
         // error naming the connection instead of the framework
@@ -138,7 +138,7 @@ impl WsRegistry {
     /// the number of connections that accepted the message. Callers on
     /// a full queue are counted as "not delivered" rather than dropping
     /// the whole broadcast — a slow subscriber must not stall fan-out
-    /// to fast ones (h2ck.me M3).
+    /// to fast ones (M3).
     pub fn broadcast<F>(&self, pred: F, payload: Value) -> usize
     where
         F: Fn(&str) -> bool,

@@ -296,7 +296,7 @@ respond:
 
 /// H1 semantics untouched: a non-guard DSL that templates into a
 /// guarded route still triggers the guard chain. Same test shape as
-/// `security_h2ck_v0_9_10_rc::template_step_must_run_target_dsl_guards`
+/// `security_v0_9_10_rc::template_step_must_run_target_dsl_guards`
 /// but scoped to issue #79 to catch regressions if the recursion
 /// fix accidentally over-filters.
 #[tokio::test]

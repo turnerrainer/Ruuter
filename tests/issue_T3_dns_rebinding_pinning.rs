@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-3 — DNS-rebinding TOCTOU in `HttpClient::check_ssrf`.
+//! T-3 — DNS-rebinding TOCTOU in `HttpClient::check_ssrf`.
 //!
 //! Pre-fix, `check_ssrf` resolved the URL host via
 //! `tokio::net::lookup_host`, rejected the request if any candidate
@@ -12,7 +12,7 @@
 //!   3. Reqwest resolves `evil.example` → `10.0.0.5` (private).
 //!   4. Reqwest connects to `10.0.0.5`, bypassing the SSRF check.
 //!
-//! Post-fix (h2ck.me v1 T-3): `check_ssrf` returns an
+//! Post-fix (T-3): `check_ssrf` returns an
 //! `SsrfResolution` enum. When a DNS lookup happened, the caller
 //! builds a per-request reqwest `Client` with
 //! `ClientBuilder::resolve(host, addr)` wired to every candidate

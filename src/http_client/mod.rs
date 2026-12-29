@@ -16,7 +16,7 @@ pub mod uds_pool;
 
 use uds_pool::UdsPool;
 
-/// h2ck.me v1 T-3 — outcome of `HttpClient::check_ssrf`. When the URL
+/// T-3 — outcome of `HttpClient::check_ssrf`. When the URL
 /// passed validation but required a DNS lookup, the picked
 /// address(es) come back so the caller can pin the outbound reqwest
 /// client to those exact IPs via `reqwest::ClientBuilder::resolve`.
@@ -162,7 +162,7 @@ pub struct HttpClient {
     outbound_disabled: bool,
     allowed_url_prefixes: Vec<String>,
     allowed_ip_hosts: Vec<String>,
-    /// h2ck.me N4 — reject TCP outbounds targeting loopback,
+    /// security audit N4 — reject TCP outbounds targeting loopback,
     /// link-local, unspecified, or RFC-1918 / ULA ranges. Applied
     /// AFTER the allowlist checks so an operator who explicitly puts
     /// a private IP in `allowed_ips` / `allowed_urls` opts back in
@@ -231,7 +231,7 @@ impl HttpClient {
 
     /// Test-only builder: set the outbound response-body cap. Every
     /// transport (TCP, UDS, pooled UDS) honours this cap; see
-    /// h2ck.me v1 T-1 (default) and T-2 (UDS mid-stream enforcement).
+    /// T-1 (default) and T-2 (UDS mid-stream enforcement).
     pub fn with_response_size_limit(mut self, limit: Option<usize>) -> Self {
         self.response_size_limit = limit;
         self
@@ -341,7 +341,7 @@ impl HttpClient {
                 )));
             }
         }
-        // h2ck.me N4 / F2 / v1 T-3 — reject targets in loopback /
+        // security audit N4 / F2 / v1 T-3 — reject targets in loopback /
         // link-local / private ranges when no explicit allowlist has
         // already approved them. An operator who intentionally allows
         // a private target via `allowed_ips` or `allowed_urls` opts
@@ -433,7 +433,64 @@ impl HttpClient {
         Ok(SsrfResolution::NoPinning)
     }
 
-    /// h2ck.me v1 T-3 — pick the reqwest client to use for this
+    /// T-34 — allowlist gate for the two transports that
+    /// short-circuit around the main `check_ssrf` path: the explicit
+    /// `unix://` scheme and the `host_alias_map` host-rewrite. Both
+    /// end up at a UDS without going through the operator's
+    /// `allowed_urls` list, which is the single source of truth for
+    /// "what outbound reach is permitted". Pre-fix, an attacker who
+    /// could control the URL string (via a DSL whose `url:` field was
+    /// a bare `${…}`) could reach any socket on disk regardless of
+    /// the allowlist.
+    ///
+    /// **Policy**: if the operator has not configured any
+    /// `allowed_url_prefixes` entries, this is a no-op (back-compat).
+    /// Once they HAVE set entries, every outbound URL — regardless of
+    /// scheme — must match at least one. For `unix://` URLs the
+    /// allowlist entry is a literal prefix match on the URL string
+    /// (e.g. an operator who wants to permit a specific UDS writes
+    /// `allowed_urls: ["unix:///run/resql.sock"]` — `unix://` URLs
+    /// going elsewhere are rejected). `http://`/`https://` URLs are
+    /// matched via the structured `allow_entry_matches` logic the
+    /// main `check_ssrf` path uses so a path-scoped alias entry
+    /// (e.g. `http://trusted-alias/v1/`) keeps working.
+    fn enforce_allowlist_for_non_http(&self, url: &str) -> Result<()> {
+        if self.allowed_url_prefixes.is_empty() {
+            return Ok(());
+        }
+        // For a parseable http / https URL, delegate to the same
+        // allow_entry_matches logic check_ssrf uses so alias URLs
+        // are matched structurally. For unix:// (and anything else
+        // url::Url::parse can handle), fall back to a literal prefix
+        // match — the one type-safe primitive available for a URL
+        // shape without an origin.
+        if let Ok(parsed) = url::Url::parse(url) {
+            if let Some(req_origin) = url_origin(&parsed) {
+                let ok = self
+                    .allowed_url_prefixes
+                    .iter()
+                    .any(|entry| allow_entry_matches(entry, &req_origin, &parsed));
+                if !ok {
+                    return Err(RuuterError::HttpRequest(format!(
+                        "url not in internal_requests.allowed_urls: {}",
+                        url
+                    )));
+                }
+                return Ok(());
+            }
+        }
+        for entry in &self.allowed_url_prefixes {
+            if url.starts_with(entry) {
+                return Ok(());
+            }
+        }
+        Err(RuuterError::HttpRequest(format!(
+            "url not in internal_requests.allowed_urls: {}",
+            url
+        )))
+    }
+
+    /// T-3 — pick the reqwest client to use for this
     /// request. When `check_ssrf` returned `Pinned`, build a fresh
     /// per-request client with every resolved address wired via
     /// `.resolve()`, so reqwest connects only to those addresses and
@@ -507,7 +564,7 @@ impl HttpClient {
         timeout: Option<Duration>,
         content_type: Option<&str>,
     ) -> Result<HttpResponse> {
-        // h2ck.me v1 T-14 — `RUUTER_OFFLINE=true` short-circuits
+        // T-14 — `RUUTER_OFFLINE=true` short-circuits
         // every outbound before check_ssrf / dial / UDS. Same stub
         // shape as issue #89's transport-error path so DSL authors
         // can pin their `check_*` switches (`${result.response.status
@@ -538,7 +595,7 @@ impl HttpClient {
         // matching a self-origin without a handler isn't a failure,
         // just a missed optimisation.
         //
-        // v0.7.0 (h2ck.me S3 fix): the self-call short-circuit and
+        // v0.7.0 (S3 fix): the self-call short-circuit and
         // UDS transports now honour `internal_requests.disabled`.
         // The operator's mental model — "disabled means no HTTP
         // steps" — must hold for every transport, not just the TCP
@@ -559,18 +616,38 @@ impl HttpClient {
                     .await;
             }
         }
+        // T-34 — pre-fix, both UDS short-circuits ran BEFORE
+        // `check_ssrf`, so an attacker-controlled URL (e.g. a DSL
+        // `url: "${incoming.body.target}"` pattern) could submit
+        // `unix:///var/run/sensitive.sock` and bypass the operator's
+        // `allowed_urls` allowlist entirely. Same gap for a
+        // `http://<alias>` URL that matches an entry in
+        // `host_alias_map` — the alias routed to a UDS without ever
+        // consulting `allowed_urls`.
+        //
+        // Fix: when an operator HAS set `allowed_url_prefixes`, every
+        // outbound URL — including `unix://` and alias-rewritten URLs
+        // — must match one of the entries. Backward-compat: an
+        // operator with no allowlist (empty `allowed_url_prefixes`)
+        // keeps the old permissive behaviour for the UDS paths. The
+        // `allowed_urls` entry shape for `unix://` is a literal
+        // prefix match on the URL string (e.g.
+        // `unix:///run/resql.sock`); that mirrors how operators
+        // already write `http://host/path/` entries.
         if url.starts_with("unix://") {
+            self.enforce_allowlist_for_non_http(url)?;
             return self
                 .uds_request_from_unix_url(url, method, body, query, headers, timeout)
                 .await;
         }
         if let Some(sock_path) = self.host_alias_lookup(url) {
+            self.enforce_allowlist_for_non_http(url)?;
             return self
                 .uds_request_from_alias(&sock_path, url, method, body, query, headers, timeout)
                 .await;
         }
 
-        // h2ck.me v1 T-3 — perform the SSRF check first and pick the
+        // T-3 — perform the SSRF check first and pick the
         // reqwest client accordingly. `SsrfResolution::Pinned` builds
         // a fresh per-request client with `.resolve()` wired to the
         // exact IP(s) that passed the check; the actual connect can
@@ -1210,12 +1287,12 @@ fn allow_entry_matches(entry: &str, req_origin: &str, req_url: &url::Url) -> boo
         if !req_full.starts_with(&entry_full) {
             return false;
         }
-        // h2ck.me N1 — enforce a path-segment boundary at the end of
+        // security audit N1 — enforce a path-segment boundary at the end of
         // the entry. Without this, an entry of `/v1` matches a request
         // to `/v1anything`, reproducing the S2 substring-confusion bug
         // inside the path segment.
         //
-        // h2ck.me F1 — the boundary is closed two ways:
+        // security audit F1 — the boundary is closed two ways:
         //   1. the ENTRY itself ends at a URL delimiter (`/`, `?`,
         //      `#`) — the delimiter was consumed by `starts_with`, so
         //      any tail past that point sits in the next segment
@@ -1410,7 +1487,7 @@ impl HttpClient {
 ///
 /// Example: `RUUTER_HTTP_REWRITE=https://jsonplaceholder.typicode.com=http://127.0.0.1:9999`
 ///
-/// **h2ck.me v1 T-6 — Cargo-feature gated.** The rewriter is
+/// **T-6 — Cargo-feature gated.** The rewriter is
 /// compiled ONLY when `debug_assertions` is on (i.e. debug / test
 /// builds) OR the `dev-http-rewrite` Cargo feature is explicitly
 /// enabled. Release binaries built without the feature contain no
@@ -1423,14 +1500,14 @@ impl HttpClient {
 /// [`rewrite_env_is_active_in_release`].
 pub const RUUTER_HTTP_REWRITE_ENV: &str = "RUUTER_HTTP_REWRITE";
 
-/// h2ck.me v1 T-14 — env var that short-circuits every outbound
+/// T-14 — env var that short-circuits every outbound
 /// HTTP call into a stub response (matches the #89 transport-error
 /// shape). Set to any truthy string (`true`, `1`, `yes`, `on`) to
 /// enable. Intended for staging / integration harnesses; ops emits
 /// a boot WARN whenever it's set.
 pub const RUUTER_OFFLINE_ENV: &str = "RUUTER_OFFLINE";
 
-/// h2ck.me v1 T-14 — true when `RUUTER_OFFLINE` is set to a truthy
+/// T-14 — true when `RUUTER_OFFLINE` is set to a truthy
 /// value. Case-insensitive on `true`, `1`, `yes`, `on`. Empty /
 /// unset / falsey → false. Public so `main.rs` can wire the boot
 /// WARN using the same predicate the request path uses.
@@ -1442,7 +1519,7 @@ pub fn ruuter_offline_env_active() -> bool {
     matches!(trimmed.as_str(), "true" | "1" | "yes" | "on")
 }
 
-/// h2ck.me v1 T-14 — the stub response every outbound gets in
+/// T-14 — the stub response every outbound gets in
 /// offline mode. Same shape as issue #89's transport-error stub
 /// (`status: 0`, `error: Some("offline")`) so DSL `check_*` switches
 /// keyed on `${result.response.status == 0}` fire in offline mode
@@ -1453,14 +1530,14 @@ pub fn offline_stub_response() -> HttpResponse {
         status: 0,
         body: Some(serde_json::json!({
             "error": "offline",
-            "message": "outbound HTTP is disabled by RUUTER_OFFLINE (h2ck.me v1 T-14)",
+            "message": "outbound HTTP is disabled by RUUTER_OFFLINE (T-14)",
         })),
         headers: HashMap::new(),
         error: Some("offline".to_string()),
     }
 }
 
-/// h2ck.me M2 / v1 T-6 — surface whether `RUUTER_HTTP_REWRITE` is
+/// M2 / v1 T-6 — surface whether `RUUTER_HTTP_REWRITE` is
 /// set in a posture where it could silently disable SSRF checks.
 /// Feature-gated behind `dev-http-rewrite` in release builds; the
 /// non-feature branch always returns `false`, so the release WARN
@@ -1476,7 +1553,7 @@ pub fn rewrite_env_is_active_in_release() -> bool {
         .unwrap_or(false)
 }
 
-/// h2ck.me v1 T-6 — release build without the `dev-http-rewrite`
+/// T-6 — release build without the `dev-http-rewrite`
 /// feature: the rewriter code path is not compiled in, so the WARN
 /// helper always returns `false`. Keeping the public signature
 /// stable lets `main.rs` call it unconditionally.
@@ -1485,7 +1562,7 @@ pub fn rewrite_env_is_active_in_release() -> bool {
     false
 }
 
-/// h2ck.me v1 T-6 — real rewrite implementation. Only compiled in
+/// T-6 — real rewrite implementation. Only compiled in
 /// debug builds or when the `dev-http-rewrite` feature is on. See
 /// `RUUTER_HTTP_REWRITE_ENV` for the env-var syntax.
 #[cfg(any(debug_assertions, feature = "dev-http-rewrite"))]
@@ -1508,7 +1585,7 @@ pub(crate) fn rewrite_url_for_tests(url: &str) -> Option<String> {
     None
 }
 
-/// h2ck.me v1 T-6 — stub for release builds without the
+/// T-6 — stub for release builds without the
 /// `dev-http-rewrite` feature. `_url` is intentionally ignored;
 /// returning `None` unconditionally means the request path uses
 /// the URL as-provided, and no env-var-driven bypass can affect

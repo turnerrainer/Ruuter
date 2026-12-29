@@ -1,4 +1,4 @@
-//! h2ck.me v0.9.10-rc audit — PoC tests + fix pins.
+//! security audit v0.9.10-rc audit — PoC tests + fix pins.
 //!
 //! Each test is written to BREAK the currently-shipping behaviour
 //! per CLAUDE.md's "write tests that try to break the fix" rule.
@@ -34,67 +34,33 @@
 // Test-fixture AppConfig assembly.
 #![allow(clippy::field_reassign_with_default)]
 
-use arc_swap::ArcSwap;
+mod common;
+
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use common::build_router_with_cfg;
 use ruuter_on_rust::config::AppConfig;
-use ruuter_on_rust::dsl::loader::DslLoader;
-use ruuter_on_rust::http_client::HttpClient;
 use ruuter_on_rust::router::DslRouter;
-use ruuter_on_rust::state::StateStore;
-use ruuter_on_rust::steps::engine::StepEngine;
 use ruuter_on_rust::ws::WsRegistry;
 use std::collections::HashMap;
 use std::sync::Arc;
+use tempfile::TempDir;
 use tower::ServiceExt;
 
-fn uuid() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    format!(
-        "{}",
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    )
-}
-
-fn build(files: &[(&str, &str)]) -> DslRouter {
+/// Boot a router against a `[(path, body)]` list of DSL files on
+/// disk. Keeps the `TempDir` tied to the returned router lifetime so
+/// each test's DSL tree lives as long as the router under test.
+fn build(files: &[(&str, &str)]) -> (TempDir, Arc<DslRouter>) {
     build_with_cfg(files, AppConfig::default())
 }
 
-fn build_with_cfg(files: &[(&str, &str)], mut cfg: AppConfig) -> DslRouter {
-    let tmp = std::env::temp_dir().join(format!("ruuter-h2ck-{}", uuid()));
+fn build_with_cfg(files: &[(&str, &str)], cfg: AppConfig) -> (TempDir, Arc<DslRouter>) {
+    let tmp = TempDir::new().unwrap();
     for (rel, body) in files {
-        let p = tmp.join(rel);
-        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(&p, *body).unwrap();
+        common::write_dsl(tmp.path(), rel, body);
     }
-    cfg.config_path = tmp;
-    let loader = DslLoader::new(cfg.clone(), HashMap::new());
-    let loaded = loader.load_everything().unwrap();
-    let ws = WsRegistry::new();
-    let shared_http = Arc::new(ArcSwap::from_pointee(loaded.http));
-    let shared_guards = Arc::new(ArcSwap::from_pointee(loaded.guards));
-    // h2ck.me H1 + v1 T-4 — guards are a required constructor arg
-    // (was `.with_guards` builder pre-T-4). Passing the real shared
-    // guards handle mirrors main.rs wiring so the template step
-    // enforces the guards attached to the target DSL.
-    let engine = StepEngine::new(
-        HttpClient::new(&cfg),
-        shared_guards.clone(),
-        cfg.guards.mode,
-    )
-    .with_ws_registry(ws.clone())
-    .with_dsls_shared(shared_http.clone());
-    DslRouter::from_shared(
-        shared_http,
-        shared_guards,
-        cfg,
-        StateStore::new(),
-        ws,
-        engine,
-    )
+    let router = build_router_with_cfg(tmp.path(), cfg);
+    (tmp, router)
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -109,7 +75,7 @@ fn build_with_cfg(files: &[(&str, &str)], mut cfg: AppConfig) -> DslRouter {
 /// `ok: true`.
 #[tokio::test]
 async fn template_step_must_run_target_dsl_guards() {
-    let router = build(&[
+    let (_tmp, router) = build(&[
         (
             "svc/POST/admin/.guard.yml",
             r#"
@@ -185,7 +151,7 @@ shape:
 #[tokio::test]
 async fn unguarded_audit_must_list_ws_routes_without_guards() {
     // No guards on either the HTTP route or the WS route.
-    let router = Arc::new(build(&[
+    let (_tmp, router) = build(&[
         (
             "svc/GET/ping.yml",
             r#"
@@ -203,7 +169,7 @@ frame:
   next: end
 "#,
         ),
-    ]));
+    ]);
 
     // Enable the admin router so /_/unguarded is mounted.
     std::env::set_var("RUUTER_ADMIN_ENABLED", "true");
@@ -255,7 +221,7 @@ async fn openapi_json_must_be_admin_gated_by_default() {
     // regardless of the ambient environment.
     std::env::remove_var("RUUTER_ADMIN_ENABLED");
 
-    let router = build(&[(
+    let (_tmp, router) = build(&[(
         "svc/GET/things.yml",
         r#"
 respond:
@@ -265,7 +231,7 @@ respond:
 "#,
     )]);
 
-    let app = Arc::new(router).build_axum_router_from_arc();
+    let app = router.build_axum_router_from_arc();
 
     let resp = app
         .oneshot(

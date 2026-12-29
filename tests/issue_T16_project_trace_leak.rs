@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-16 — unknown-project 404 no longer echoes the
+//! T-16 — unknown-project 404 no longer echoes the
 //! client's URL path segment as the trace-context `project=` field.
 //!
 //! Pre-fix, `handle_request` set the span field

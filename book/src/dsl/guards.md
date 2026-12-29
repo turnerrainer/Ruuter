@@ -469,7 +469,7 @@ Guards run AFTER method-allow-list, CSRF, and If-Match enforcement. See [Request
 
 ## Guard recursion via `template:` (issue #79)
 
-A guard is allowed to contain a `template:` step — a common pattern is a project-wide `.guard.yml` that delegates its auth check to a shared `helpers/check-user-authority` template. Since v0.9.11-rc (h2ck.me H1) the template step re-runs the target's guard chain against the child context. If the template's target is itself covered by the same guard, the naive path `guard → template → target's guards → same guard → template → …` would recurse forever.
+A guard is allowed to contain a `template:` step — a common pattern is a project-wide `.guard.yml` that delegates its auth check to a shared `helpers/check-user-authority` template. Since v0.9.11-rc (H1) the template step re-runs the target's guard chain against the child context. If the template's target is itself covered by the same guard, the naive path `guard → template → target's guards → same guard → template → …` would recurse forever.
 
 Ruuter breaks the cycle by tracking guard keys currently mid-execution on the `ExecutionContext`. All three guard-loop call sites (HTTP entry, WS upgrade, template step) push a guard's key before running it and pop after (RAII drop-guard, so early returns and errors still pop). The template step filters `applicable_guards_for(target)` against that stack:
 

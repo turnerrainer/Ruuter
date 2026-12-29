@@ -97,7 +97,7 @@ async fn connect_and_drain(
     // so the reader can echo Pongs without holding the sink.
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
     let id = source_id(project, name);
-    // h2ck.me M3 — registry write channel is bounded. A hung upstream
+    // M3 — registry write channel is bounded. A hung upstream
     // combined with a `broadcast_where` fan-out that includes this
     // source would otherwise grow the sender queue without limit.
     let (reg_tx, mut reg_rx) =

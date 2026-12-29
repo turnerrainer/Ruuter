@@ -1,4 +1,4 @@
-//! Post-fix attack probes — h2ck.me follow-up sweep.
+//! Post-fix attack probes — security audit follow-up sweep.
 //!
 //! The v1.0 fix batch closed S1, S2, S3, S3-ext, S4, S5. This file
 //! attacks the seams and edges those fixes did not address, plus

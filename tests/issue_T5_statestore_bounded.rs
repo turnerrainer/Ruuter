@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-5 — bounded StateStore.
+//! T-5 — bounded StateStore.
 //!
 //! Pre-fix, `StateStore` was an unbounded `DashMap<StateKey, Value>`
 //! with no per-project cap, no TTL, no eviction. A DSL that keyed
@@ -228,7 +228,7 @@ fn project_stats_returns_none_cap_when_unbounded() {
 // Boot-time WARN pin — the 80% threshold fires exactly once per
 // project. Uses the same subscriber pattern as issue_92 / T-1.
 //
-// h2ck.me v1 T-5 (CI fix): the four subscriber-driven tests below
+// T-5 (CI fix): the four subscriber-driven tests below
 // share a process-wide mutex so at most ONE at a time interacts
 // with the tracing dispatcher machinery. Without this,
 // `tracing::subscriber::set_default` (thread-local) can race with
@@ -313,7 +313,7 @@ fn warns_once_at_eighty_percent_of_cap() {
 fn eighty_percent_warn_names_project_and_cap() {
     let buf = SharedBuf::new();
     let _g = capture(buf.clone());
-    // h2ck.me v1 T-5 (CI-repro-hardening): assert the WARN via the
+    // T-5 (CI-repro-hardening): assert the WARN via the
     // internal `warned_projects` DashMap state rather than through
     // the subscriber-capture path alone. Even with the process-wide
     // subscriber_mutex serialising capture() calls, cargo test's

@@ -261,7 +261,7 @@ fn setup_bindings(boa: &mut BoaContext, context: &ExecutionContext) -> Result<()
             None => Value::Null,
         },
     );
-    // h2ck.me S4 — expose the framework-computed origin (peer IP, or
+    // S4 — expose the framework-computed origin (peer IP, or
     // an X-Forwarded-For value from a trusted proxy). Distinct from
     // `incoming.headers["x-forwarded-for"]`, which is the raw
     // client-controlled value.

@@ -24,7 +24,7 @@ Response:
 Always returns `200` when the process is up. Used by Docker's
 `HEALTHCHECK`. Deliberately slim — no framework name, no version — so
 a probe against `/health` can't be used to fingerprint the Ruuter
-build for advisory-matching (h2ck.me S7 hardening).
+build for advisory-matching (S7 hardening).
 
 ## `/_/openapi.json`
 

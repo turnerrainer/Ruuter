@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-2 — UDS outbound reads response body unbounded
+//! T-2 — UDS outbound reads response body unbounded
 //! regardless of `http_response_size_limit`.
 //!
 //! Pre-fix, both UDS paths (`http_client/uds.rs::request_over_unix`
@@ -10,7 +10,7 @@
 //! by returning gigabytes of data — T-1's config-default fix does
 //! NOT close this seam because the check happens after the read.
 //!
-//! Post-fix (h2ck.me v1 T-2):
+//! Post-fix (T-2):
 //! - The body is wrapped in `http_body_util::Limited::new(body, cap)`
 //!   before `.collect()`, so the reader aborts mid-stream at the cap
 //!   boundary and never allocates past the limit.

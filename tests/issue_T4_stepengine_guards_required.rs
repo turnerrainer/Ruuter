@@ -1,11 +1,11 @@
-//! h2ck.me v1 T-4 — `StepEngine::new` requires a guards handle as a
+//! T-4 — `StepEngine::new` requires a guards handle as a
 //! positional argument.
 //!
 //! Pre-fix, `guards: Option<SharedGuards>` on `StepEngine` was
 //! populated post-hoc via a `with_guards(SharedGuards, GuardMode)`
 //! builder. Any caller that constructed the engine and forgot to
 //! call `.with_guards` silently disabled `template:`-step guard
-//! enforcement — reopening the h2ck.me H1 bypass ("public DSL
+//! enforcement — reopening the H1 bypass ("public DSL
 //! templates into a guarded admin route"). Compile-time nothing
 //! prevented that omission; the mistake had to be caught by test
 //! coverage that specifically exercised the guarded template path.

@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-31 — JSON deep-nesting positive control.
+//! T-31 — JSON deep-nesting positive control.
 //!
 //! serde_json rejects JSON input past a ~128-layer implicit
 //! recursion limit. The 2026-09-11 audit sweep (BREAK-TESTS-OWASP-

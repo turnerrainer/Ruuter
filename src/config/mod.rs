@@ -110,7 +110,7 @@ pub struct AppConfig {
     #[serde(default)]
     pub optimistic_concurrency: OptimisticConcurrencyConfig,
 
-    /// h2ck.me v1 T-5 — process-wide state store bounds. Prevents
+    /// T-5 — process-wide state store bounds. Prevents
     /// a DSL that keys state on request data (`state.set(key =
     /// ${incoming.body.foo})`) from OOMing the process by growing
     /// the map without bound. `None` = unbounded (pre-T-5 behaviour;
@@ -212,7 +212,7 @@ pub enum HttpVersion {
     Http2,
 }
 
-/// h2ck.me v1 T-5 — process-wide state store bounds. Config sub-tree
+/// T-5 — process-wide state store bounds. Config sub-tree
 /// under `state:` in ruuter.yaml. Absent block = defaults (100_000
 /// entries per project, WARN at 80% of cap). Set
 /// `max_entries_per_project: null` to opt out of the cap entirely
@@ -238,7 +238,7 @@ impl Default for StateConfig {
     }
 }
 
-/// h2ck.me v1 T-5 — 100_000 entries per project is the ratio the
+/// T-5 — 100_000 entries per project is the ratio the
 /// audit picked: high enough that legitimate DSLs (session tables,
 /// dedup markers with sensible TTLs enforced upstream, small
 /// counters) never hit it; low enough that a DSL that keys on
@@ -674,7 +674,7 @@ pub struct IncomingRequestsConfig {
     #[serde(default)]
     pub headers: HashMap<String, String>,
 
-    /// h2ck.me v1 T-7 — inbound request wall-clock deadline in
+    /// T-7 — inbound request wall-clock deadline in
     /// milliseconds. Applied via `tower_http::timeout::TimeoutLayer`
     /// around every DSL fallback route, so a slow-body / slow-
     /// header client (or an infinite-`next:` DSL that skipped the
@@ -694,7 +694,7 @@ pub struct IncomingRequestsConfig {
     #[serde(default = "default_incoming_request_timeout_ms")]
     pub request_timeout_ms: Option<u64>,
 
-    /// h2ck.me v1 T-28 — cap on the number of parts in a
+    /// T-28 — cap on the number of parts in a
     /// `multipart/form-data` inbound body. Pre-fix, the multipart
     /// parser iterated every part with no upper bound; a 10 000-part
     /// body allocated a HashMap entry (and buffered the field bytes)
@@ -715,7 +715,7 @@ pub struct IncomingRequestsConfig {
     #[serde(default = "default_multipart_max_parts")]
     pub multipart_max_parts: Option<usize>,
 
-    /// h2ck.me v1 T-28 — cap on the size of any single part in a
+    /// T-28 — cap on the size of any single part in a
     /// `multipart/form-data` inbound body. Enforced mid-stream: as
     /// soon as a part's cumulative byte count exceeds the cap, the
     /// request is aborted with `413 Payload Too Large`. Bounds the
@@ -735,7 +735,7 @@ pub struct IncomingRequestsConfig {
     pub multipart_max_part_size: Option<usize>,
 }
 
-/// h2ck.me S4 — trusted reverse-proxy list. Only requests whose
+/// S4 — trusted reverse-proxy list. Only requests whose
 /// direct TCP peer IP is in `trusted` may have `X-Forwarded-For` /
 /// `X-Real-IP` promoted into the DSL's `incoming.origin` field. From
 /// untrusted peers those headers are still visible via
@@ -893,7 +893,7 @@ pub struct InternalRequestsConfig {
     #[serde(default)]
     pub allowed_urls: Vec<String>,
 
-    /// h2ck.me N4 — defense-in-depth against cloud-metadata SSRF.
+    /// security audit N4 — defense-in-depth against cloud-metadata SSRF.
     /// When true (default), outbound TCP requests targeting
     /// link-local (169.254/16, fe80::/10), loopback (127/8, ::1),
     /// unspecified (0.0.0.0, ::), or RFC-1918 / ULA private ranges
@@ -945,7 +945,7 @@ fn default_processed_filetypes() -> Vec<String> {
     vec![".yml".to_string(), ".yaml".to_string()]
 }
 
-/// h2ck.me v1 T-7 — 30 seconds is the default inbound request
+/// T-7 — 30 seconds is the default inbound request
 /// deadline. Above the sane DSL's outbound-timeout budget
 /// (15 s default per `http.*` step); below common load-balancer
 /// defaults (typically 60 s for AWS ALB / GCP HTTPS LB). Operators
@@ -1144,7 +1144,7 @@ impl AppConfig {
     }
 }
 
-/// h2ck.me v1 T-11 — load with an OPTIONAL explicit override path
+/// T-11 — load with an OPTIONAL explicit override path
 /// (used by `ruuter-doctor --config <path>`). When `override_path`
 /// is `Some(p)`, that path is used exclusively; the conventional
 /// search order is skipped. When `None`, delegates to
@@ -1214,7 +1214,7 @@ pub fn warn_on_stale_config_fields(config: &AppConfig) {
         );
     }
 
-    // h2ck.me v1 T-9 — non-loopback bind + missing OWASP baseline
+    // T-9 — non-loopback bind + missing OWASP baseline
     // response headers. Any listener bound to a non-loopback address
     // (0.0.0.0, a public IP, or absence of `listeners` at all — the
     // default fallback binds 0.0.0.0:port) is on the network; the
@@ -1232,7 +1232,7 @@ pub fn warn_on_stale_config_fields(config: &AppConfig) {
     // DoS footgun; one WARN names the mitigation.
     warn_on_detach_defaults(config);
 
-    // h2ck.me v1 T-13 — CSRF `allowed_origins` empty means the
+    // T-13 — CSRF `allowed_origins` empty means the
     // Origin/Referer check is silently OFF for state-changing
     // methods. Documented at `book/src/framework/csrf.md` but no
     // boot-time signal, matching the same-shape pre-T-1 /
@@ -1250,7 +1250,7 @@ pub fn warn_on_stale_config_fields(config: &AppConfig) {
         tracing::warn!(
             "config: csrf.allowed_origins is empty on a network-reachable listener \
              — Origin/Referer CSRF check is BYPASSED for state-changing methods \
-             (h2ck.me v1 T-13 + NW-1). Add the origins your web app posts from, or \
+             (T-13 + NW-1). Add the origins your web app posts from, or \
              intentionally accept the bypass (single-tenant admin surface behind a \
              same-origin reverse proxy). See book/src/framework/csrf.md for the \
              mechanism."
@@ -1258,7 +1258,7 @@ pub fn warn_on_stale_config_fields(config: &AppConfig) {
     }
 }
 
-/// h2ck.me v1 T-9 — true when at least one configured listener
+/// T-9 — true when at least one configured listener
 /// binds to a non-loopback address. `0.0.0.0`, an explicit public
 /// IP, or the fallback default (empty `listeners` list → bind
 /// `0.0.0.0:port`) all count as "reachable from the network."
@@ -1295,7 +1295,7 @@ pub fn has_non_loopback_listener(config: &AppConfig) -> bool {
     false
 }
 
-/// h2ck.me v1 T-9 — classify a bind host as loopback (safe) or
+/// T-9 — classify a bind host as loopback (safe) or
 /// non-loopback (needs the OWASP baseline). `127.0.0.1`, `::1`,
 /// and `localhost` count as loopback. Everything else (including
 /// `0.0.0.0` — which binds ALL interfaces, including public) is
@@ -1310,7 +1310,7 @@ fn host_is_loopback(host: &str) -> bool {
     false
 }
 
-/// h2ck.me v1 T-9 — the four response headers OWASP recommends as
+/// T-9 — the four response headers OWASP recommends as
 /// baseline for a network-reachable HTTP service. Missing entries
 /// aren't fatal; the WARN just names each one so operators know
 /// what to add to `response_default_headers`.
@@ -1321,7 +1321,7 @@ pub const OWASP_BASELINE_HEADERS: &[&str] = &[
     "Referrer-Policy",
 ];
 
-/// h2ck.me v1 T-9 — subset of `OWASP_BASELINE_HEADERS` that is NOT
+/// T-9 — subset of `OWASP_BASELINE_HEADERS` that is NOT
 /// present in `response_default_headers`. Case-insensitive on the
 /// header name because operators variously spell them
 /// `X-Frame-Options` / `x-frame-options` / `X-FRAME-OPTIONS`.
@@ -1339,7 +1339,7 @@ pub fn missing_owasp_baseline_headers(config: &AppConfig) -> Vec<&'static str> {
         .collect()
 }
 
-/// h2ck.me v1 T-9 — the actual WARN emitter. Fires when there IS a
+/// T-9 — the actual WARN emitter. Fires when there IS a
 /// non-loopback listener AND there IS at least one missing baseline
 /// header. Loopback-only deployments (dev laptops, test harnesses,
 /// sidecar-only listeners on UDS) never see the WARN.
@@ -1377,7 +1377,7 @@ fn warn_on_missing_owasp_baseline_headers(config: &AppConfig) {
     tracing::warn!(
         missing = ?missing,
         "config: response_default_headers is missing OWASP baseline entries on a \
-         network-reachable listener (h2ck.me v1 T-9). Add these keys to \
+         network-reachable listener (T-9). Add these keys to \
          response_default_headers or set the listener bind to loopback. See \
          book/src/ops/security-checklist.md for recommended values."
     );

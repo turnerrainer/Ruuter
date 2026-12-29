@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-24 — `StateStore::set` TOCTOU on `contains_key` +
+//! T-24 — `StateStore::set` TOCTOU on `contains_key` +
 //! `insert`.
 //!
 //! Pre-fix (v0.10.0-rc / T-5): the update-vs-new-key branch in

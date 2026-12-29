@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-10 — multipart `Content-Disposition` filename must
+//! T-10 — multipart `Content-Disposition` filename must
 //! not win over the field `name` as the `incoming.body` map key.
 //!
 //! Pre-fix, `filename.or(name)` in `parse_multipart_body` meant an

@@ -1,4 +1,4 @@
-//! ruuter-doctor — pre-boot config sanity checker (h2ck.me v1 T-11).
+//! ruuter-doctor — pre-boot config sanity checker (T-11).
 //!
 //! Loads a ruuter.yaml (or falls back to the same conventional
 //! search paths the main binary uses), runs the exact same
@@ -99,9 +99,7 @@ fn main() -> ExitCode {
         for line in captured.lines() {
             println!("  {line}");
         }
-        println!(
-            "ruuter-doctor: at least one warning would fire at boot — exit 1 (h2ck.me v1 T-11)."
-        );
+        println!("ruuter-doctor: at least one warning would fire at boot — exit 1 (T-11).");
         ExitCode::from(1)
     }
 }
@@ -119,7 +117,7 @@ fn print_help() {
          Options:\n\
          \x20 --config, -c PATH  Explicit config path (else RUUTER_CONFIG env / ./ruuter.yaml)\n\
          \x20 --help, -h         This help\n\n\
-         h2ck.me v1 T-11 — see CHANGELOG.md for the check catalogue."
+         T-11 — see CHANGELOG.md for the check catalogue."
     );
 }
 

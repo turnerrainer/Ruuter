@@ -191,7 +191,7 @@ reply:
 "#,
     );
     let router = build_router(tmp.path());
-    // h2ck.me M1 — `/_/openapi.json` is now mounted on the admin
+    // M1 — `/_/openapi.json` is now mounted on the admin
     // router (behind `RUUTER_ADMIN_ENABLED` in production) instead
     // of the public router. Tests reach it through `admin_router()`
     // directly.
@@ -248,7 +248,7 @@ reply:
 "#,
     );
     let router = build_router(tmp.path());
-    // h2ck.me M1 — `/_/openapi.json` is admin-gated; test hits
+    // M1 — `/_/openapi.json` is admin-gated; test hits
     // admin_router() directly.
     let body = to_bytes(
         router
@@ -299,7 +299,7 @@ reply:
 "#,
     );
     let router = build_router(tmp.path());
-    // h2ck.me M1 — `/_/openapi.json` is admin-gated; test hits
+    // M1 — `/_/openapi.json` is admin-gated; test hits
     // admin_router() directly.
     let body = to_bytes(
         router

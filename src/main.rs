@@ -16,7 +16,7 @@ use ruuter_on_rust::{
 use std::sync::Arc;
 use tracing::{error, info, warn};
 
-/// h2ck.me v1 T-30 — Await SIGINT (Ctrl+C in a terminal) or SIGTERM
+/// T-30 — Await SIGINT (Ctrl+C in a terminal) or SIGTERM
 /// (Kubernetes rolling deploy, docker stop, systemd graceful stop).
 /// The first one wins; we do NOT re-arm because axum's graceful-
 /// shutdown contract only takes a single "shutdown now" signal.
@@ -58,7 +58,7 @@ async fn wait_for_shutdown_signal() {
     }
 }
 
-/// h2ck.me v1 T-30 — Bounded grace period for in-flight requests to
+/// T-30 — Bounded grace period for in-flight requests to
 /// drain before the process exits. Kubernetes' default
 /// `terminationGracePeriodSeconds` is 30 — we spend up to 15 on the
 /// listener drain, leaving 15 for tokio-runtime shutdown and OS
@@ -103,7 +103,7 @@ async fn main() {
     // not, thanks to `default_http_response_size_limit`.
     ruuter_on_rust::config::warn_on_raw_config_notes(&config_notes);
 
-    // h2ck.me v1 T-14 — flag `RUUTER_OFFLINE=true`. When set, every
+    // T-14 — flag `RUUTER_OFFLINE=true`. When set, every
     // outbound HTTP short-circuits to the #89 transport-error stub
     // (`status: 0`, `error: Some("offline")`). Boot WARN so ops
     // teams don't confuse offline-mode zero-status responses for a
@@ -118,7 +118,7 @@ async fn main() {
         );
     }
 
-    // h2ck.me M2 — flag `RUUTER_HTTP_REWRITE` in release builds. The
+    // M2 — flag `RUUTER_HTTP_REWRITE` in release builds. The
     // env var is documented as test-only but the code path is
     // compiled into the release binary; a stray setting in prod
     // silently disables SSRF for the rewritten origin. Warn loudly
@@ -288,7 +288,7 @@ async fn main() {
 
     // Shared state store (project-namespaced k/v) — used by HTTP DSLs
     // today, and by event-trigger DSLs once the WS/cron sources land.
-    // h2ck.me v1 T-5 — bounded via `config.state.max_entries_per_project`
+    // T-5 — bounded via `config.state.max_entries_per_project`
     // (default 100_000). `null` in ruuter.yaml opts back into
     // unbounded for operators who know their DSLs key on a bounded
     // namespace.
@@ -338,7 +338,7 @@ async fn main() {
     let http_client = HttpClient::new(&config);
     let http_client_for_handle = http_client.clone();
     let logging_arc = Arc::new(config.logging.clone());
-    // h2ck.me H1 + v1 T-4 — guards ARE a required constructor arg
+    // H1 + v1 T-4 — guards ARE a required constructor arg
     // so the `template:` step always enforces the same guard chain
     // the HTTP entry path runs. Pre-T-4, `with_guards` was a
     // builder — any caller that forgot to invoke it silently
@@ -460,7 +460,7 @@ async fn main() {
         app = app.merge(router.admin_router());
     }
 
-    // h2ck.me v1 T-30 — Shutdown coordination. All listener tasks
+    // T-30 — Shutdown coordination. All listener tasks
     // watch this signal; when SIGINT or SIGTERM fires, the watcher
     // task flips it to `true`, listeners stop accepting, and
     // in-flight requests get up to `SHUTDOWN_GRACE_SECS` to drain.

@@ -66,7 +66,7 @@ impl Harness {
         let ws_registry = WsRegistry::new();
         let http_client = HttpClient::new(&config);
         let shared_http_dsls = Arc::new(loaded.http);
-        // h2ck.me v1 T-4 — StepEngine::new now requires a guards
+        // T-4 — StepEngine::new now requires a guards
         // handle. Wrap the loader's guard tree in a fresh ArcSwap
         // so the engine sees the same shape it would on a real boot.
         let shared_guards: crate::dsl::loader::SharedGuards =

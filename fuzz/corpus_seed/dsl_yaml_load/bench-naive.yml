@@ -2,7 +2,7 @@
 # NO coalescing. Every wrk connection runs the body independently.
 # Compare rps between the two scenarios to see the single_flight win.
 
-# h2ck.me v1 T-12 — declaration block added to demonstrate
+# T-12 — declaration block added to demonstrate
 # the declaration surface. `additive: true` means the
 # allowlist below is documentation-only; undeclared fields
 # still pass through, so this sample keeps its existing

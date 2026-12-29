@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-11 — `ruuter-doctor` pre-boot config sanity check.
+//! T-11 — `ruuter-doctor` pre-boot config sanity check.
 //!
 //! Ops teams have `dsl-lint` and `dsl-test` for DSL-side; nothing
 //! for runtime config. The doctor loads ruuter.yaml + env vars and

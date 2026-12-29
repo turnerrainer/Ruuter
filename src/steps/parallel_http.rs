@@ -124,10 +124,16 @@ impl StepExecutor for ParallelHttpStepExecutor {
         for peer in &peers {
             context.set_variable("peer".to_string(), peer.clone());
 
-            let url_val = self
-                .script_engine
-                .evaluate(&Value::String(body.args.url.clone()), context)?;
-            let url = url_val.as_str().unwrap_or("").to_string();
+            // T-33 — URL-aware interpolation (same posture as
+            // the single-HTTP step at src/steps/http.rs). Encodes
+            // path / query / fragment substitutions so `${peer}` and
+            // `${incoming.*}` values cannot form dot-segments / inject
+            // query pairs / smuggle fragments into the per-peer URL.
+            let url = crate::steps::url_interp::interpolate_url_template(
+                &body.args.url,
+                &self.script_engine,
+                context,
+            )?;
 
             let req_body = if let Some(b) = &body.args.body {
                 Some(self.script_engine.evaluate(b, context)?)

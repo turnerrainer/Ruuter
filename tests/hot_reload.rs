@@ -209,7 +209,7 @@ async fn publish_dsls_rebuilds_openapi_cache() {
     router.publish_dsls(loaded.http, loaded.guards);
 
     // Fetch /_/openapi.json and confirm the new path is in it.
-    // h2ck.me M1 — endpoint lives on `admin_router()` post-fix
+    // M1 — endpoint lives on `admin_router()` post-fix
     // (route enumeration is no longer public-by-default).
     let req = Request::builder()
         .method("GET")

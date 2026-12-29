@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-6 — `RUUTER_HTTP_REWRITE` is now compiled ONLY
+//! T-6 — `RUUTER_HTTP_REWRITE` is now compiled ONLY
 //! into debug builds and release builds that opt into the
 //! `dev-http-rewrite` Cargo feature.
 //!
@@ -6,7 +6,7 @@
 //! An operator who accidentally set `RUUTER_HTTP_REWRITE=…` in prod
 //! silently disabled SSRF (`check_ssrf`) for the rewritten origin,
 //! with a boot WARN as the only mitigation (M2). Fleet doctrine
-//! (`h2ck.me/FLEET-STRONGHOLDS §10`) prefers a Cargo feature gate
+//! (`security audit) prefers a Cargo feature gate
 //! so the misconfigured state literally can't happen in a stock
 //! release binary.
 //!
@@ -100,7 +100,7 @@ fn active_in_release_is_false_for_empty_env() {
 // that pins `http_rewrite:`.
 // ────────────────────────────────────────────────────────────────
 
-// h2ck.me v1 T-6 (CI fix) — the end-to-end rewriter test needs
+// T-6 (CI fix) — the end-to-end rewriter test needs
 // axum + HttpClient. In release builds without the
 // `dev-http-rewrite` feature the rewriter is compiled out per
 // T-6 itself, so the test would find no rewriting happening and

@@ -83,7 +83,7 @@ impl StepExecutor for StateStepExecutor {
                     Err(_) => evaluated.clone(),
                 };
                 let preview = preview_body_for_log(Some(&log_eval), &self.logging);
-                // h2ck.me v1 T-5 — the cap check runs here. A
+                // T-5 — the cap check runs here. A
                 // project that has already reached
                 // `state.max_entries_per_project` fails the whole
                 // step cleanly instead of silently growing the map.

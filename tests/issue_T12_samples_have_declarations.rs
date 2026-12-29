@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-12 — every HTTP DSL sample under `DSL/samples/`
+//! T-12 — every HTTP DSL sample under `DSL/samples/`
 //! must carry a `declaration:` block.
 //!
 //! Pre-fix, `grep -rln '^declaration:' DSL/samples/` returned 2 of
@@ -37,7 +37,7 @@ fn every_http_sample_has_a_declaration_block() {
     let missing = warn_on_missing_declarations(&loaded.http, false);
     assert_eq!(
         missing, 0,
-        "h2ck.me v1 T-12 regression pin: every HTTP sample must \
+        "T-12 regression pin: every HTTP sample must \
          carry a `declaration:` block. Got {missing} missing."
     );
 }
@@ -62,7 +62,7 @@ fn declaration_count_covers_all_http_methods() {
                 assert!(
                     dsl.declaration.is_some(),
                     "HTTP DSL {method}/{key} lacks a declaration block \
-                     (h2ck.me v1 T-12 requires one)"
+                     (T-12 requires one)"
                 );
             }
         }

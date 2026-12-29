@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-28 — multipart part-count + per-part-size cap.
+//! T-28 — multipart part-count + per-part-size cap.
 //!
 //! Pre-fix, `parse_multipart_body` iterated every part via
 //! `multer::Multipart::next_field()` with no upper bound. A body

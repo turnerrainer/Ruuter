@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Security
+- **T-34 — UDS short-circuits now honour `allowed_urls`.** The
+  `unix://` scheme dispatch and the `host_alias_map` host-rewrite both
+  ran BEFORE `check_ssrf`, so any DSL that let the caller control the
+  URL string (`url: "${incoming.body.target}"` pattern) could reach
+  any UDS socket on disk regardless of the operator's
+  `internal_requests.allowed_urls` list. `enforce_allowlist_for_non_http`
+  now gates both paths: when the operator has set an allowlist,
+  non-matching URLs are rejected before the socket-dial step runs.
+  Entry shape for `unix://` targets is a literal URL prefix match
+  (`unix:///run/resql.sock`). Empty allowlist preserves pre-fix
+  permissive behaviour (back-compat for existing `uds_transport.rs`
+  tests). Regression pins: `tests/security_t34_uds_ssrf.rs`
+  (4 tests: rejection, path-scoped-allowlist unknown-host rejection,
+  empty-allowlist back-compat, opt-in `unix://` admit).
+- **T-33 — URL-template path-traversal fix.** `${…}` inside an
+  `http.*` or `parallel_http` step's `args.url` is no longer substituted
+  as a raw text splice. The new URL-aware interpolator
+  (`src/steps/url_interp.rs`) walks the template left-to-right, tracks
+  URL region (path / query / fragment), and percent-encodes each
+  substituted value with an encoding set tuned to that region.
+  Pre-fix, a template `https://api/users/${incoming.params.id}` with
+  attacker input `id=../../../admin` (or any of the `%2e%2e`, `\`,
+  `?injected=…`, `#frag` variants) ended up on the wire as
+  `https://api/admin` because `url::Url::parse` normalises dot-segments
+  after percent-decoding and after `\` → `/` canonicalisation for
+  special schemes — escaping the author-intended `/users/` prefix and
+  (for the `?` variant) silently clobbering the author's `args.query`.
+  Post-fix, the substituted bytes are encoded so the parser sees
+  exactly one path segment where the operator wrote one. Regression
+  pins: `tests/security_t33_url_interp.rs` (9 integration tests
+  covering V1..V7 variants + boundary + parallel_http parity) plus 12
+  unit tests in `src/steps/url_interp.rs`.
 
 ### Security
 
@@ -1120,7 +1153,7 @@ DSL/DSL-tests` 107 scenarios all passing; mdbook clean; `cargo audit
 
 ## [0.10.1-rc] - 2026-09-18
 
-Six h2ck.me v1 batch-2 backlog items shipped in one round (T-23,
+Six security audit batch backlog items shipped in one round (T-23,
 T-24, T-28, T-30, T-31, T-32; PRs #126–#131). One client-facing
 wire behaviour change (T-28 multipart cap → new `413` shape), one
 concurrency correctness fix (T-24 StateStore TOCTOU), one
@@ -1139,7 +1172,7 @@ regression-test file.
 
 ### Added
 
-- **h2ck.me v1 T-31 — JSON deep-nesting regression pin.**
+- **T-31 — JSON deep-nesting regression pin.**
   Serde_json rejects incoming JSON bodies past a ~128-layer
   implicit recursion limit. The 2026-09-11 audit sweep
   (`BREAK-TESTS-OWASP-PROBES-v1` §F-PR-5) probed the framework
@@ -1158,7 +1191,7 @@ regression-test file.
   the upgrader a chance to decide whether Ruuter should ship its
   own explicit cap. No production code change.
 
-- **h2ck.me v1 T-23 — cargo-fuzz scaffolding + two initial
+- **T-23 — cargo-fuzz scaffolding + two initial
   targets.** Ruuter is largely a stack of parsers; fleet doctrine
   §9.3 names DSL loading as fuzz-adoption target #1 and DTO
   deserialisation as #2. This PR lands the scaffolding so
@@ -1193,7 +1226,7 @@ regression-test file.
   No production code change; scaffolding only. Semver: additive
   test-only.
 
-- **h2ck.me v1 T-30 — Graceful shutdown on SIGTERM / SIGINT.**
+- **T-30 — Graceful shutdown on SIGTERM / SIGINT.**
   Pre-fix, `src/main.rs` awaited `axum::serve(...)` (and each
   multi-listener spawned task) without a shutdown-signal hook. On
   Kubernetes rolling deploys, `docker stop`, or `systemctl
@@ -1231,7 +1264,7 @@ regression-test file.
   compile-time constant; if a downstream deployment reports
   needing a different value, add a config knob then.
 
-- **h2ck.me v1 T-28 — Multipart part-count + per-part-size cap.**
+- **T-28 — Multipart part-count + per-part-size cap.**
   Pre-fix, `parse_multipart_body` in `src/router/mod.rs` iterated
   every part via `multer::Multipart::next_field()` with no upper
   bound. A body carrying 10 000 parts allocated a HashMap entry
@@ -1285,7 +1318,7 @@ regression-test file.
 
 ### Documentation
 
-- **h2ck.me v1 T-32 — Document query-parameter last-wins
+- **T-32 — Document query-parameter last-wins
   semantics.** Duplicate keys in the URL query string (`?x=a&x=b`)
   collapse to a single `${incoming.params.x}` value; the parser
   uses `url::form_urlencoded::parse` collected into
@@ -1316,7 +1349,7 @@ regression-test file.
 
 ## [0.10.0-rc] - 2026-09-12
 
-Sixteen h2ck.me v1 backlog items shipped in one batch (T-1..T-16,
+Sixteen security audit backlog items shipped in one batch (T-1..T-16,
 PRs #101–#116). Two breaking Rust API changes (T-4
 `StepEngine::new` signature, T-5 `StateStore` return types), two
 client-facing behaviour changes (T-10 multipart map-key, T-15
@@ -1332,7 +1365,7 @@ process this batch followed.
 
 ### Fixed
 
-- **h2ck.me v1 T-1 — `http_response_size_limit` default resolves
+- **T-1 — `http_response_size_limit` default resolves
   to `None` on operator YAML.** Pre-fix,
   `#[serde(default)]` on `pub http_response_size_limit:
   Option<usize>` fell back to `Default::default()` → `None`, so any
@@ -1368,7 +1401,7 @@ process this batch followed.
   subscriber-driven tests that capture the actual `tracing::warn!`
   output on each of those inputs.
 
-- **h2ck.me v1 T-2 — UDS outbound reads response body unbounded
+- **T-2 — UDS outbound reads response body unbounded
   regardless of `http_response_size_limit`.** Pre-fix, both UDS
   transports (`http_client/uds.rs::request_over_unix` and
   `http_client/uds_pool.rs::request_over_unix_pooled`) called
@@ -1411,7 +1444,7 @@ process this batch followed.
   survives Limited wrap (#98 interaction), pooled + non-pooled
   parity, alias-map + `unix://` routing parity.
 
-- **h2ck.me v1 T-3 — DNS-rebinding TOCTOU in
+- **T-3 — DNS-rebinding TOCTOU in
   `HttpClient::check_ssrf`.** Pre-fix, `check_ssrf` resolved the URL
   host via `tokio::net::lookup_host` and rejected the request if any
   candidate address was private / link-local, then handed the URL
@@ -1450,12 +1483,12 @@ process this batch followed.
 
 ### Changed (breaking)
 
-- **h2ck.me v1 T-4 — `StepEngine::new` now requires a
+- **T-4 — `StepEngine::new` now requires a
   `SharedGuards` handle as a positional argument.** Pre-fix,
   `guards: Option<SharedGuards>` on `StepEngine` was populated
   post-hoc via a `with_guards(SharedGuards, GuardMode)` builder;
   any caller that forgot to call `.with_guards` silently disabled
-  `template:`-step guard enforcement — reopening the h2ck.me H1
+  `template:`-step guard enforcement — reopening the H1
   bypass ("public DSL templates into a guarded admin route").
   Nothing at compile time prevented the omission; the mistake had
   to be caught by test coverage that specifically exercised the
@@ -1498,7 +1531,7 @@ process this batch followed.
 
 ### Added
 
-- **h2ck.me v1 T-5 — process-wide state store now supports a
+- **T-5 — process-wide state store now supports a
   per-project entry cap.** Pre-fix, `StateStore` was an unbounded
   `DashMap<StateKey, Value>` — a DSL that keyed state on request
   data (`state.set(key = ${incoming.body.foo})`) could OOM the
@@ -1509,7 +1542,7 @@ process this batch followed.
   - `StateStore::set` now returns `Result<()>`; a new-key insert
     past the cap fails with `RuuterError::InvalidStep("state.set
     rejected for project 'X': entry count N reached the cap
-    max_entries_per_project=M (h2ck.me v1 T-5). ...")`.
+    max_entries_per_project=M (T-5). ...")`.
     Existing-key updates are always allowed (no count change).
   - `StateStore::update` follows the same contract — signature
     changed from `Value` to `Result<Value>`; new-key inserts
@@ -1544,12 +1577,12 @@ process this batch followed.
 
 ### Changed
 
-- **h2ck.me v1 T-6 — `RUUTER_HTTP_REWRITE` is now gated behind a
+- **T-6 — `RUUTER_HTTP_REWRITE` is now gated behind a
   new `dev-http-rewrite` Cargo feature in release builds.** Pre-
   fix, the env-var-driven URL rewriter shipped in every release
   binary. An operator who accidentally set the env var in prod
   silently disabled `check_ssrf` for the rewritten origin — the
-  h2ck.me M2 boot WARN was a mitigation, not a fix.
+  M2 boot WARN was a mitigation, not a fix.
 
   Post-fix, `rewrite_url_for_tests` and
   `rewrite_env_is_active_in_release` are conditionally compiled
@@ -1580,7 +1613,7 @@ process this batch followed.
 
 ### Added
 
-- **h2ck.me v1 T-7 — inbound request wall-clock timeout via
+- **T-7 — inbound request wall-clock timeout via
   `tower_http::timeout::TimeoutLayer`.** Pre-fix, every inbound
   request rode a tokio task with no wall-clock ceiling. The
   engine's `max_step_recursions` / `max_iterations` / per-outbound
@@ -1611,7 +1644,7 @@ process this batch followed.
 
 ### Added
 
-- **h2ck.me v1 T-8 — early-reject on `Content-Length > cap` before
+- **T-8 — early-reject on `Content-Length > cap` before
   any body bytes are read.** `axum::body::to_bytes` already rejects
   mid-stream at 16 MiB via `http_body_util::Limited` (the RUNTIME-
   FINDINGS "100 → 117 MB RSS on a 100 MB POST" was hyper socket-
@@ -1625,7 +1658,7 @@ process this batch followed.
   ```json
   { "error": "body_too_large", "declared": N, "cap": 16777216,
     "message": "declared Content-Length N exceeds inbound body cap
-                16777216 (h2ck.me v1 T-8)" }
+                16777216 (T-8)" }
   ```
   The `>` comparison is strict — a declared CL exactly at the cap
   is allowed. Missing / malformed CL falls through to the existing
@@ -1640,7 +1673,7 @@ process this batch followed.
 
 ### Added
 
-- **h2ck.me v1 T-9 — boot WARN when a non-loopback listener is
+- **T-9 — boot WARN when a non-loopback listener is
   configured but `response_default_headers` doesn't include the
   OWASP baseline (`X-Content-Type-Options`, `X-Frame-Options`,
   `Strict-Transport-Security`, `Referrer-Policy`).** The header
@@ -1666,7 +1699,7 @@ process this batch followed.
 
 ### Changed (behavior)
 
-- **h2ck.me v1 T-10 — multipart `Content-Disposition` filename no
+- **T-10 — multipart `Content-Disposition` filename no
   longer wins over the field `name` as the `incoming.body` map
   key.** Pre-fix, `filename.or(name)` in `parse_multipart_body`
   meant an attacker-controlled filename (path-traversal shape,
@@ -1698,7 +1731,7 @@ process this batch followed.
 
 ### Added
 
-- **h2ck.me v1 T-11 — new `ruuter-doctor` binary for pre-boot
+- **T-11 — new `ruuter-doctor` binary for pre-boot
   config sanity checking.** Loads ruuter.yaml + env vars, runs
   the boot-path WARN registry, reports a CI-actionable exit code:
   0 clean, 1 warning(s) would fire, 2 unparseable, 3 bad args.
@@ -1715,7 +1748,7 @@ process this batch followed.
 
 ### Changed
 
-- **h2ck.me v1 T-12 — every HTTP DSL sample under `DSL/samples/`
+- **T-12 — every HTTP DSL sample under `DSL/samples/`
   now carries a `declaration:` block.** Pre-fix, `grep -rln
   '^declaration:' DSL/samples/` returned 2 of 58 samples;
   Ruuter's own samples didn't demonstrate the feature Ruuter
@@ -1741,7 +1774,7 @@ process this batch followed.
 
 ### Added
 
-- **h2ck.me v1 T-13 — boot WARN when `csrf.allowed_origins` is
+- **T-13 — boot WARN when `csrf.allowed_origins` is
   empty.** Pre-fix, empty `allowed_origins` silently disabled the
   Origin/Referer CSRF check for state-changing methods; documented
   at `book/src/framework/csrf.md` but no boot-time signal.
@@ -1751,7 +1784,7 @@ process this batch followed.
 
 ### Added
 
-- **h2ck.me v1 T-14 — `RUUTER_OFFLINE=true` env for hard-stubbed
+- **T-14 — `RUUTER_OFFLINE=true` env for hard-stubbed
   outbound HTTP.** `dsl-test` already has a MockServer + per-test
   `http_rewrite:` for hermetic testing; production and staging
   boot had no analogue. Post-fix, setting the env to any truthy
@@ -1787,7 +1820,7 @@ process this batch followed.
 
 ### Changed (behavior)
 
-- **h2ck.me v1 T-15 — wrong method on a KNOWN path now returns
+- **T-15 — wrong method on a KNOWN path now returns
   `405 Method Not Allowed` with an `Allow:` header (RFC 7231
   §7.4.1).** Pre-fix, `PUT /svc/things` when only `GET /svc/things`
   was routed returned `404`. Post-fix: `405` with
@@ -1811,7 +1844,7 @@ process this batch followed.
   `DSL-tests/framework/{fallback-404, method-allowlist}.test.yml`
   scenarios updated to the new 405 contract.
 
-- **h2ck.me v1 T-16 — unknown-project 404s no longer echo the
+- **T-16 — unknown-project 404s no longer echo the
   client's URL path segment as `dsl.project` in the trace span /
   access log.** Pre-fix, `handle_request` set `dsl.project` from
   the raw first URL segment. An attacker probing `POST
@@ -2346,9 +2379,9 @@ binaries).
 
 ## [0.9.11-rc] - 2026-09-04
 
-Security-hardening pass surfaced by an h2ck.me audit of the
+Security-hardening pass surfaced by an security audit of the
 v0.9.10-rc dev branch. Five findings landed as one bundle, plus
-matching regression tests under `tests/security_h2ck_v0_9_10_rc.rs`
+matching regression tests under `tests/security_v0_9_10_rc.rs`
 and updates to the two `security_hardening.rs` cases that pinned
 the pre-fix contract.
 
@@ -3386,7 +3419,7 @@ are unaffected until a stable release ships.
 
 ## [0.7.0] - 2026-07-24
 
-Security-hardening release. Closes 15 findings from the h2ck.me
+Security-hardening release. Closes 15 findings from the security audit
 pre-publication audit (S1–S8, N1–N4, F1, F2) across three review
 rounds; adds a `cargo audit` CI gate. Every fix has a regression
 test in `tests/security*.rs` (68 tests total, all green).
@@ -3424,7 +3457,7 @@ Also in this batch (release audit sweep, 2026-07-24):
   `book/src/dsl/idempotency-pattern.md`. This gives consumers control
   over what "same request" means (body canonicalisation, caller
   identity, tenant scope) instead of the framework guessing.
-  Closes h2ck.me findings **S1** (missing body-hash in dedup key —
+  Closes findings **S1** (missing body-hash in dedup key —
   cross-caller replay) and **S5** (`Idempotency-Replayed: true`
   oracle for probing keys). Config field
   `internal_requests.idempotency` and struct `IdempotencyConfig` are

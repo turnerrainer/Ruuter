@@ -1,4 +1,4 @@
-//! h2ck.me v1 T-23 — fuzz target for JSON HTTP body deserialisation.
+//! T-23 — fuzz target for JSON HTTP body deserialisation.
 //!
 //! Every inbound request with `Content-Type: application/json`
 //! passes through `serde_json::from_slice::<Value>(&body_bytes)`
