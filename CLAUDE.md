@@ -35,14 +35,14 @@ cargo audit --deny warnings
 ( cd book && mdbook build )
 ```
 
-Expected on a clean `dev` (verified 2026-12-09 on `4fe30a0`):
+Expected on a clean `dev` (verified 2026-12-29 on `a58baa5`):
 
 | Check | Baseline |
 |---|---|
 | `cargo fmt --check` | clean |
 | clippy (default features) | clean under `-D warnings` |
 | clippy (`--features scripting-quickjs` only) | clean under `-D warnings` |
-| `cargo test --no-fail-fast` | 922 passed / 0 failed / 4 ignored across 103 test binaries |
+| `cargo test --no-fail-fast` | 960 passed / 0 failed / 4 ignored across 105 test binaries |
 | `cargo audit --deny warnings` | 0 vulnerabilities, 0 warnings (advisory DB from RustSec) |
 | `dsl-lint DSL/samples` | 67 files, 0 errors, 3 warnings (unresolved `[#…]` for webhook keys intentionally omitted from `constants.ini`) |
 | `dsl-test DSL/DSL-tests` | 107 scenarios, 107 passed |
@@ -241,6 +241,121 @@ the recovery shape if it slips.
 For a new breaking change, copy the shape of the closest analog
 above — same CHANGELOG structure, same test-file naming, same
 PR-body template.
+
+## Behaviour-change surface as of v0.15.0-rc (outbound-URL hardening: T-33, T-34 — PR #167)
+
+Two outbound-URL security fixes shipped as PR #167 — region-aware
+`${…}` interpolation for `http.*` / `parallel_http` `args.url`, and
+UDS-path enforcement of `internal_requests.allowed_urls`. **Zero
+migration for the common case**; only operators who had set a
+non-empty `allowed_urls` while also relying on the `unix://` scheme
+or `host_alias_map` path need to add an explicit prefix entry.
+Co-ships with the v0.14.0-rc → v0.15.0-rc window's other merges:
+#164 (OTel CLIENT span per outbound DSL call), #165
+(`http.response.status_code` as int), #166 (GHSA-w9wp-h8wv-79jx
+dependency bump). Full detail in
+[CHANGELOG.md § 0.15.0-rc](CHANGELOG.md#0150-rc---2026-12-29).
+
+### 1. URL-template `${…}` substitutions are percent-encoded by region (T-33, PR #167)
+
+**DSL / wire behaviour change on `http.*` + `parallel_http` outbound
+`args.url`.** Pre-fix, `${…}` placeholders inside `args.url` were a
+raw text splice. `url::Url::parse` (used by both `check_ssrf` and
+reqwest) normalises dot-segments after percent-decoding and after
+`\` → `/` canonicalisation for special schemes, so a template
+`https://api/users/${incoming.params.id}` with attacker input
+`id=../../../admin` ended up on the wire as `https://api/admin` —
+escaping the author-intended `/users/` prefix. Seven variants
+confirmed empirically: plain `..`, `%2e%2e` (any case), mixed
+`.%2e`, `\` (WHATWG special-scheme quirk), `?` smuggling (query
+hijack), `#` truncation (silent URL truncation).
+
+Post-fix: new module `src/steps/url_interp.rs` walks the template
+left-to-right, tracks URL region (path / query / fragment), and
+percent-encodes each `${…}` substitution with a region-tuned set:
+
+- **Path**: `/ \ ? # %` + WHATWG path extras — prevents segment
+  formation, backslash traversal, `?` / `#` smuggling, and
+  percent-encoded dot decoding (by encoding `%` itself).
+- **Query**: `& = + # %` — prevents pair injection + fragment
+  smuggling.
+- **Fragment**: `# %` — prevents fragment-close-and-regraft
+  smuggling.
+- **Scheme / authority**: left raw (T-34 governs scheme safety).
+
+Wired into both `src/steps/http.rs` and `src/steps/parallel_http.rs`.
+Percent-encoding only touches the substituted bytes — literal
+portions of the template (including the #160 `[#CONST]` markers in
+the raw-url path) pass through verbatim.
+
+**Migration:** DSL authors whose substituted values don't contain
+`/ \ ? # %` see verbatim output. Anyone who intentionally embedded
+URL-structural bytes in a substituted value needs to review — the
+bytes are now encoded. New `percent-encoding = "2.3"` direct dep
+(was transitive of `url` 2.5).
+
+Regression: 21 new tests (9 integ in
+`tests/security_t33_url_interp.rs` covering V1..V7 + boundary +
+`parallel_http` parity; 12 unit in `src/steps/url_interp.rs`).
+
+### 2. UDS short-circuits honour `internal_requests.allowed_urls` (T-34, PR #167)
+
+**Behaviour change on the allowlist-enforced path only.** Pre-fix,
+the `unix://` scheme dispatch and the `host_alias_map` host-rewrite
+in `HttpClient::request_with_ct` both ran BEFORE `check_ssrf`. A DSL
+with `url: "${incoming.body.target}"` could submit
+`unix:///var/run/sensitive.sock` and bypass the operator's
+allowlist entirely. Same gap for a `http://<alias>` URL matching
+`host_alias_map`.
+
+Post-fix: new `HttpClient::enforce_allowlist_for_non_http` runs at
+the head of both UDS branches. Policy:
+
+- **Empty `allowed_url_prefixes`** → no-op (back-compat for existing
+  deployments + `uds_transport.rs` / `issue_T2_uds_body_cap.rs`
+  tests).
+- **Non-empty allowlist** → every outbound URL must match an entry.
+  `http` / `https` URLs use the existing structured
+  `allow_entry_matches`; `unix://` URLs use literal URL-string prefix
+  match (operator who intends a specific UDS writes
+  `allowed_urls: ["unix:///run/resql.sock"]`).
+
+**Migration:** operators with no `allowed_urls` set see no change.
+Operators who HAD set an allowlist that was being silently bypassed
+now get it enforced — if a current deployment intentionally used
+`unix://` or an aliased host under a non-empty allowlist, add the
+explicit `unix:///...` or `http://alias/...` prefix entry. Rejection
+shape: `url not in internal_requests.allowed_urls: <url>` —
+`RuuterError::HttpRequest`, DSL-catchable via an `error:` branch.
+
+Regression: 4 integ tests in `tests/security_t34_uds_ssrf.rs`
+(attack-blocked, path-scoped-allowlist unknown-host rejection,
+empty-allowlist back-compat, opt-in `unix://` admit).
+
+### 3. New Rust public API (additive only)
+
+T-33:
+- `pub fn steps::url_interp::interpolate_url_template(&str, &ScriptEngine, &ExecutionContext) -> Result<String>`
+- `pub fn steps::url_interp::interpolate_url_template_value(&str, &ScriptEngine, &ExecutionContext) -> Result<Value>`
+
+T-34:
+- `fn HttpClient::enforce_allowlist_for_non_http(&self, url: &str) -> Result<()>` (private — called from the two UDS branches of `request_with_ct`).
+
+No existing signature changed.
+
+### 4. Co-shipped merges in the v0.15.0-rc window
+
+Other PRs that landed between v0.14.0-rc (2026-12-09) and this bump:
+- **#164** — one OTel CLIENT span per outbound `http.*` / `parallel_http`
+  peer call (export-on path only). Service maps now draw Ruuter →
+  callee edges. With export OFF nothing changes.
+- **#165** — exported SERVER span's `http.response.status_code` is an
+  `i64` instead of the string `"200"`. Backend queries matching the
+  string form must flip to the number.
+- **#166** — `opentelemetry` 0.32 + `rquickjs` 0.15 security bumps
+  (GHSA-w9wp-h8wv-79jx, RUSTSEC-2026-0709). `tower util` feature now
+  enabled explicitly; `https://` OTLP/gRPC endpoint rejected at
+  exporter-build time (fall-through to local logging).
 
 ## Behaviour-change surface as of v0.14.0-rc (symbolic logging of DSL constants: #160)
 
